@@ -1,0 +1,31 @@
+Host S1
+    HostName <S1_SSH_HOST>
+    User <S1_SSH_USER>
+    Port <S1_SSH_PORT>
+    IdentityFile "<S1_LOCAL_KEY_PATH>"
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+
+Host S2
+    HostName <S2_SSH_HOST>
+    User <S2_SSH_USER>
+    Port <S2_SSH_PORT>
+    IdentityFile "<S2_LOCAL_KEY_PATH>"
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+
+Host S3
+    HostName <S3_SSH_HOST>
+    User <S3_SSH_USER>
+    Port <S3_SSH_PORT>
+    IdentityFile "<S3_LOCAL_KEY_PATH>"
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes
+
+Host S4
+    HostName <S4_SSH_HOST>
+    User <S4_SSH_USER>
+    Port <S4_SSH_PORT>
+    IdentityFile "<S4_LOCAL_KEY_PATH>"
+    IdentitiesOnly yes
+    StrictHostKeyChecking yes

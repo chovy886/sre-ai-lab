@@ -1,0 +1,49 @@
+servers:
+  - name: S1
+    cpu: 4
+    memory: 4G
+    os_family: CentOS
+    os_version: '<待补充>'
+    public_ip: '<待补充>'
+    private_ip: '<待补充>'
+    network_group: internal_cluster
+    disk_capacity: '<待补充>'
+    security_group: '<待补充>'
+    firewall: '<待补充>'
+    role: '<待规划>'
+  - name: S2
+    cpu: 4
+    memory: 4G
+    os_family: CentOS
+    os_version: '<待补充>'
+    public_ip: '<待补充>'
+    private_ip: '<待补充>'
+    network_group: internal_cluster
+    disk_capacity: '<待补充>'
+    security_group: '<待补充>'
+    firewall: '<待补充>'
+    role: '<待规划>'
+  - name: S3
+    cpu: 4
+    memory: 4G
+    os_family: CentOS
+    os_version: '<待补充>'
+    public_ip: '<待补充>'
+    private_ip: '<待补充>'
+    network_group: internal_cluster
+    disk_capacity: '<待补充>'
+    security_group: '<待补充>'
+    firewall: '<待补充>'
+    role: '<待规划>'
+  - name: S4
+    cpu: 4
+    memory: 4G
+    os_family: CentOS
+    os_version: '<待补充>'
+    public_ip: '<待补充>'
+    private_ip: '<是否存在待补充>'
+    network_group: isolated_public
+    disk_capacity: '<待补充>'
+    security_group: '<待补充>'
+    firewall: '<待补充>'
+    role: '<待规划>'
