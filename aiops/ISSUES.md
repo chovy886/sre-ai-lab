@@ -3,5 +3,8 @@
 | 编号 | 状态 | 问题 | 跟进人 | 关闭条件 |
 | --- | --- | --- | --- | --- |
 | AIOPS-ISSUE-001 | 已关闭 | S1–S3 同一 VPC且子网/路由允许互通，六个私网方向的 ICMP 与 TCP 22 均已验证可达；S4 独立且不接入 S1–S3 私网，地址重复因隔离而正常。用户明确确认云服务配置和安全策略均无问题，本项目按用户确认接受，不继续追查云侧规则细节；未独立审计具体云规则 | Agent2 | 2026-12-03 用户确认云服务配置与安全策略符合要求；环境基线及网络验证结果已归档 |
+| AIOPS-ISSUE-002 | 开放 | S2 当前启用仓库没有匹配的 Kubernetes 组件包，现有 containerd 候选与原提案不符 | Agent2 | 在 `AIOPS-003` 中复核候选来源及初装和升级兼容性，记录用户确认的方案 |
+| AIOPS-ISSUE-003 | 已关闭 | node3 的 `kubeadm join` 曾卡在 `[discovery]`：连 `https://10.0.4.8:6443` 持续超时，CRI 检查本身正常。根因为内网防火墙未放行 6443/tcp | Agent2 | 2026-12-04 用户开通防火墙后 join 成功 |
+| AIOPS-ISSUE-004 | 已关闭 | CoreDNS Pod 曾因缺 `loopback` 插件无法建 sandbox：RPM 装到 `/usr/libexec/cni`，containerd 默认 `/opt/cni/bin` | Agent2 | 2026-12-04 复制插件到 `/opt/cni/bin` 后 CoreDNS Running |
 
 尚无运行故障。新增问题记录现象、影响、脱敏证据、跟进动作和关闭证据。
