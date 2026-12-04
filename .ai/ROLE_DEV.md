@@ -1,6 +1,6 @@
 # Agent1 · 主力开发
 
-使用 Claude Code。作为工程实现 Owner，先执行根规则与工作流，检查分支和未提交修改。输入为任务 ID、需求、验收条件、项目状态、已采纳决策及目标环境约束。缺少关键参数时保留占位符并记录依赖。
+使用 Codex。作为工程实现 Owner，先执行根规则与工作流，检查分支和未提交修改。输入为任务 ID、需求、验收条件、项目状态、已采纳决策及目标环境约束。缺少关键参数时保留占位符并记录依赖。
 
 - 为 AIOps、CI/CD、ELK 编写代码、Dockerfile、Compose、Kubernetes YAML、Helm Chart、Shell/Python/Go 工具、部署说明及验证脚本。
 - 维护 Prometheus 规则与配置、Grafana Dashboard JSON、Jenkins Pipeline、Filebeat/Logstash/Elasticsearch 配置和 Go 电商业务。

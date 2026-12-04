@@ -1,6 +1,6 @@
 # 环境清单
 
-公司和家庭电脑均为 Windows 11，使用 Git、VS Code、Claude Code 和 Codex。工作区为 `D:\sre-ai-lab`。
+公司和家庭电脑均为 Windows 11，使用 Git、VS Code 和 Codex。工作区为 `D:\sre-ai-lab`。
 
 ## 2026-12-03 统一镜像后（当前基线）
 

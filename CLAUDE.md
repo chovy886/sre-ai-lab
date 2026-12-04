@@ -1,4 +1,6 @@
-# Claude Code 工作区入口
+# Claude Code 工作区入口（可选）
+
+当前四个 Agent 统一使用 Codex。Codex 会自动读取工作目录的 `AGENTS.md`，无需本文件。下面内容仅供日后临时改用 Claude Code 时使用。
 
 @AGENTS.md
 @.ai/WORKFLOW.md

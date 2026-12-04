@@ -10,10 +10,10 @@
 
 | Agent | 工具 | 职责 |
 | --- | --- | --- |
-| [Agent1](.ai/ROLE_DEV.md) | Claude Code | 开发代码、配置、测试与部署文档 |
+| [Agent1](.ai/ROLE_DEV.md) | Codex | 开发代码、配置、测试与部署文档 |
 | [Agent2](.ai/ROLE_OPS.md) | Codex | 分段指导实施，由用户手动执行并回传证据 |
 | [Agent3](.ai/ROLE_ARCHITECT.md) | Codex | 评审架构、资源、安全和恢复设计 |
-| [Agent4](.ai/ROLE_ANALYST.md) | Claude Code | 分析脱敏日志、截图和跨组件故障 |
+| [Agent4](.ai/ROLE_ANALYST.md) | Codex | 分析脱敏日志、截图和跨组件故障 |
 
 四台 CentOS 系列云主机各为 4C4G，均有公网 IP。S1–S3 内网互通，S4 与前三台仅通过公网通信，建议独立使用。Agent 默认无 SSH 权限。见[环境清单](docs/ENVIRONMENT_OVERVIEW.md)和[候选架构](docs/ARCHITECTURE.md)。
 
@@ -30,7 +30,7 @@
 
 | 目录 | 文件与用途 |
 | --- | --- |
-| 根目录 | `README.md` 使用入口，`AGENTS.md` 全局规则，`CLAUDE.md` Claude Code 入口，`GLOBAL_STATUS.md` 总体进度，`.gitignore` 本地凭证与产物排除规则 |
+| 根目录 | `README.md` 使用入口，`AGENTS.md` 全局规则，`CLAUDE.md` 可选的 Claude Code 入口，`GLOBAL_STATUS.md` 总体进度，`.gitignore` 本地凭证与产物排除规则 |
 | `.ai/` | `WORKFLOW.md` 任务流转，`ROLE_DEV.md` 开发，`ROLE_OPS.md` 实施指导，`ROLE_ARCHITECT.md` 架构评审，`ROLE_ANALYST.md` 故障诊断，`HANDOFF_TEMPLATE.md` 接力模板 |
 | `docs/` | `ARCHITECTURE.md` 候选架构，`ROADMAP.md` 建设顺序与验收，`ENVIRONMENT_OVERVIEW.md` 环境事实与待补项，`AGENT_COLLABORATION.md` 双机协作，`AGENT_MODEL_CONFIGURATION.md` 客户端配置 |
 | `infrastructure/` | `README.md` 模板说明，`servers.example.yaml` 主机清单，`ssh-config.example` 用户本地 SSH 模板 |
