@@ -1,6 +1,6 @@
 # 全局状态
 
-记录日期 2026-12-04。AIOps 的 Kubernetes 集群底座已就绪（S1 控制面 + S2/S3 worker），进入主机层监控。
+记录日期 2026-12-05。AIOps 的 Kubernetes 集群底座已就绪（S1 控制面 + S2/S3 worker），主机层监控部署暂缓。
 
 | 项目 | 当前任务 | Owner | 状态 |
 | --- | --- | --- | --- |
@@ -13,5 +13,5 @@
 - 用户确认四机统一 OpenCloudOS 9；S1–S3 重装后基线已复核，节点标识唯一、私网六向复测通过。
 - `AIOPS-002` 已验收：S2 当前启用的软件源可见 `containerd 1.7.29` 和 `runc 1.3.3` 的 RPM，但无匹配的 `containerd.io`、`kubeadm`、`kubelet` 或 `kubectl`。从[候选软件源核验](aiops/handoffs/2026-12-04-AIOPS-003.md)继续。
 - `AIOPS-004` 已验收：S1–S3 组成集群并全部 `Ready`，核心组件 Running。
-- `AIOPS-005` 已备好方案但用户暂缓执行。恢复时按[监控交接](aiops/handoffs/2026-12-04-AIOPS-005.md)继续。
-- 同步：2026-12-04 本地已提交本次进展，但推送 GitHub 因当前网络（SSH 22/443 均被重置）未成功，待网络可用时在本机执行 `git push origin main`。
+- `AIOPS-005`：2026-12-05 用户确认三台节点 9100 端口无冲突，继续暂缓，Node Exporter 尚未部署。Agent2 待命；收到“继续 AIOPS-005”后提供 S1 手动部署、最小验收和回滚方法，环境未变时不重复检查端口。恢复时按[监控交接](aiops/handoffs/2026-12-04-AIOPS-005.md)继续。
+- 同步：2026-12-05 已成功获取远程引用；用户已授权提交并推送本次进展，最终同步结果以 Git 记录为准。

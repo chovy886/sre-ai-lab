@@ -6,6 +6,6 @@
 | AIOPS-002 | S2 软件源与候选版本预检 | Agent2 | DONE | AIOPS-001；重装后标识和私网复测已确认 | 用户回传三条查询与分包补查的脱敏输出，已核对安装情况、版本、仓库和无匹配项；不含安装 | `main`；2026-12-04 已核对首轮及补查结果，见[环境记录](ENVIRONMENT.md) |
 | AIOPS-003 | S1–S3 Kubernetes 节点基础软件安装 | Agent2 | DONE | AIOPS-002 | S1–S3 安装 kubeadm/kubelet/kubectl 1.36.7、containerd、runc 与 CNI plugins，containerd 服务启动 | `main`；2026-12-04 三台均回传安装完成；containerd 改自 `AppStream` 1.7.29；见[环境记录](ENVIRONMENT.md) |
 | AIOPS-004 | S1 集群初始化与 S2/S3 加入 | Agent2 | DONE | AIOPS-003 | kubeadm init 成功，Flannel 就绪，S2/S3 加入并 Ready | `main`；2026-12-04 三台 Ready，coredns/flannel/kube-proxy 均 Running，见[环境记录](ENVIRONMENT.md) |
-| AIOPS-005 | 主机层监控：Node Exporter | Agent2 | TODO | AIOPS-004 | node-exporter DaemonSet 在三台 Running，9100 可返回主机指标 | `main`；用户 2026-12-04 暂缓，方案见[交接清单](handoffs/2026-12-04-AIOPS-005.md)，未执行 |
+| AIOPS-005 | 主机层监控：Node Exporter | Agent2 | TODO | AIOPS-004 | node-exporter DaemonSet 在三台 Running，9100 可返回主机指标 | `main`；2026-12-05 用户确认三台节点 9100 端口无冲突，继续暂缓部署；Agent2 待命，收到“继续 AIOPS-005”后提供 S1 手动部署、最小验收及回滚；方案见[交接清单](handoffs/2026-12-04-AIOPS-005.md)，未执行 |
 
 新任务沿用此表，记录依赖与验收证据。状态按全局工作流维护。实施任务补充用户执行和验证观察，交接确认后更新唯一 Owner。

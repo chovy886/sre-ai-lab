@@ -6,5 +6,5 @@
 - `AIOPS-002` 已验收：2026-12-04 用户回传完整查询证据，六个包均未安装，现有软件源的候选与缺口已录入[项目环境](ENVIRONMENT.md)。
 - `AIOPS-003` 已验收：S1–S3 安装 kubeadm/kubelet/kubectl `1.36.7` 与 containerd。运行时改自 `AppStream` 的 `containerd 1.7.29`（GitHub 静态包下载不稳定），后续再评估升级。
 - `AIOPS-004` 已验收：S1 控制面 + S2/S3 worker，三台 `Ready`，Flannel/kube-proxy/CoreDNS 正常。
-- 下一项 `AIOPS-005` / Agent2 / `TODO`：部署主机层监控 Node Exporter。用户 2026-12-04 暂缓，方案见[监控交接](handoffs/2026-12-04-AIOPS-005.md)，尚未执行。
+- 下一项 `AIOPS-005` / Agent2 / `TODO`：部署主机层监控 Node Exporter。2026-12-05 用户确认三台节点 9100 端口无冲突，继续暂缓部署，Node Exporter 尚未部署。Agent2 待命，收到“继续 AIOPS-005”后提供 S1 手动部署命令、最小验收和回滚方法；环境未变时沿用端口确认。方案见[监控交接](handoffs/2026-12-04-AIOPS-005.md)。
 - S1–S3 同一 VPC，云侧子网/路由允许互通；六个私网方向 Ping 均为 3 发 3 收，TCP 22 均可建立连接，但不代表 SSH 身份验证成功。用户确认 S4 独立、不接入 S1–S3 私网，S3/S4 地址重复因网络隔离而正常，并确认云服务配置和安全策略符合要求。该安全策略结论依据用户确认，未对具体云规则进行独立审计。环境盘点问题已关闭，记录见[问题记录](ISSUES.md)。
