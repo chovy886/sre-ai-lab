@@ -71,8 +71,8 @@
 - kube-system 与 kube-flannel 下组件均 Running，CoreDNS 分布在 node2/node3。
 - 主机层监控尚未开始（AIOPS-005 暂缓）。
 
-## 主机层监控部署（2026-12-06，用户报告完成，待验证）
+## 主机层监控部署（2026-12-06，已按用户确认结案）
 
 - 用户在 S1 执行 `kubectl apply` 部署 `monitoring` 命名空间的 node-exporter DaemonSet（hostNetwork/hostPID，tolerations 覆盖控制面污点）与 headless Service，镜像 `quay.io/prometheus/node-exporter:v1.8.2`，按目标 registry 经轩辕 `-quay` 加速。
-- 三台按需放行内网 `9100/tcp`；当时 `firewalld` 状态与放行渠道（主机防火墙或云安全组）未回传，待确认。
-- 用户 2026-12-06 报告执行完成。脱敏验证证据（Pod 与 Endpoints、本机及跨节点 `9100` 指标、镜像拉取、`firewalld` 状态）尚未回传，本条为待验证记录，不作为验收结论。
+- 三台按需放行内网 `9100/tcp`；`firewalld` 状态与放行渠道（主机防火墙或云安全组）未回传，缺口保留待补。
+- 用户 2026-12-06 确认执行与验证通过（三台 node-exporter 就绪、`9100` 返回主机指标）。结案依据为用户确认，脱敏原始输出未归档；需要补档时按[监控交接](handoffs/2026-12-04-AIOPS-005.md)的证据清单采集。
