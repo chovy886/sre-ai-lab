@@ -7,5 +7,6 @@
 | AIOPS-003 | S1–S3 Kubernetes 节点基础软件安装 | Agent2 | DONE | AIOPS-002 | S1–S3 安装 kubeadm/kubelet/kubectl 1.36.7、containerd、runc 与 CNI plugins，containerd 服务启动 | `main`；2026-12-04 三台均回传安装完成；containerd 改自 `AppStream` 1.7.29；见[环境记录](ENVIRONMENT.md) |
 | AIOPS-004 | S1 集群初始化与 S2/S3 加入 | Agent2 | DONE | AIOPS-003 | kubeadm init 成功，Flannel 就绪，S2/S3 加入并 Ready | `main`；2026-12-04 三台 Ready，coredns/flannel/kube-proxy 均 Running，见[环境记录](ENVIRONMENT.md) |
 | AIOPS-005 | 主机层监控：Node Exporter | Agent2 | DONE | AIOPS-004 | node-exporter DaemonSet 在三台 Running，9100 可返回主机指标 | `main`；2026-12-06 用户跳过预检直接执行阶段 B，并确认三台 node-exporter 部署与 `9100` 主机指标验证通过；结论依据用户确认结案，脱敏原始输出未归档，验收清单留存于交接文件可后续补档。方案见[交接清单](handoffs/2026-12-04-AIOPS-005.md) |
+| AIOPS-006 | Prometheus 采集主机指标 | Agent2 | IN_PROGRESS | AIOPS-005 | Prometheus 单副本在 node3 运行；`/api/v1/targets` 中三个 node-exporter 目标 `health=up`；`up{job="node-exporter"}` 三系列值为 `1` | `main`；写集：任务、项目与全局状态、决策记录、交接文件、项目环境（执行后）；2026-12-07 Agent2 提供阶段 B 指导（S1 `kubectl apply`、ConfigMap 抓取配置、`port-forward` 验收、回滚）；待用户回传执行与验证结果，未验收前不标记 `DONE`。方案见[采集交接](handoffs/2026-12-07-AIOPS-006.md) |
 
 新任务沿用此表，记录依赖与验收证据。状态按全局工作流维护。实施任务补充用户执行和验证观察，交接确认后更新唯一 Owner。

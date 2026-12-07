@@ -28,3 +28,15 @@
 - 用户提供轩辕镜像的个人专属加速域名，按目标仓库分别映射。已知映射（前缀 `<XUANYUAN_ID>`）：Docker Hub `<XUANYUAN_ID>.xuanyuan.run`（无后缀）、`-ghcr`、`-quay`、`-elastic`、`-k8s`、`-nvcr`、`-gitlab`。
 - 决定：containerd 按目标 registry 配置镜像加速，覆盖 `docker.io`、`registry.k8s.io`、`ghcr.io`、`quay.io`、`docker.elastic.co`、`nvcr.io`、`registry.gitlab.com`。
 - 安全：专属域名前缀视同凭证，仓库内只保留占位符 `<XUANYUAN_ID>`，真实值只存在于服务器配置与用户本机。
+
+## 2026-12-07：Prometheus 采集形态与部署位置（拟议，随本轮执行验证）
+
+- 背景：`AIOPS-005` 已验收，主机层 `9100` 可读；需要先打通采集链路，再谈面板与告警。三台各 3.6 GiB 内存，S3 还要留给测试 Pod。
+- 备选与取舍：
+  - 集群内单副本 Deployment + `hostPath` 数据目录（采用）。集群无 StorageClass，`AIOPS-003` 也未部署 CSI；`hostPath` 是当前唯一不引入新组件的持久化方式，因此必须用 `nodeSelector` 把 Pod 钉在固定节点上。
+  - PVC + 动态供给（暂不采用）。需要先引入 local-path 或云盘 CSI，属额外组件与依赖，留待有真实持久化需求或升级实验时再评估。
+  - 集群外/宿主机进程运行 Prometheus（暂不采用）。集群故障时仍可观测是优点，但会绕开 Kubernetes 部署、调度与排障的学习目标。
+  - Prometheus Operator / kube-prometheus 全家桶（暂不采用）。资源与组件数量超出当前节点余量，与"一次一个可验证阶段"冲突。
+- 采用细节：单副本、`nodeSelector` 指向 node3（候选监控节点）、数据目录 `/var/lib/prometheus`、静态 target 指向三个节点内网 IP 的 `9100`、保留 15 天、不加认证也不对公网开放。
+- 影响与风险：单副本无高可用，节点故障即监控中断，指标数据不备份、随节点丢失；监控与测试 Pod 争用 S3 内存；`Quay` 镜像标签与加速依赖第三方源。
+- 复核条件：节点内存出现挤压或驱逐、需要保留更长期数据、需要跨节点高可用，或决定升级到 Prometheus 3.x 时，重新评估形态与位置。
