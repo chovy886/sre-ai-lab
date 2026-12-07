@@ -1,6 +1,6 @@
 # 全局状态
 
-记录日期 2026-12-07。AIOps 的集群底座与主机层 Node Exporter 已就绪；Prometheus 采集待验收，Grafana 展示层方案已就绪、尚未执行。
+记录日期 2026-12-07。AIOps 的集群底座、主机层 Node Exporter 与 Prometheus 采集均已就绪；Grafana 展示层方案已就绪、尚未执行。
 
 | 项目 | 当前任务 | Owner | 状态 |
 | --- | --- | --- | --- |
@@ -16,4 +16,4 @@
 - `AIOPS-005` 已验收：2026-12-06 用户执行阶段 B，在 S1 部署 node-exporter（monitoring 命名空间、DaemonSet、headless Service，三台各一实例，hostNetwork，`9100`），并确认验证通过。结论依据用户确认结案，脱敏原始输出未归档；验收清单见[监控交接](aiops/handoffs/2026-12-04-AIOPS-005.md)。
 - `AIOPS-006` 已验收：2026-12-07 用户执行阶段 B 完成（Prometheus 单副本落在 node3、静态抓取三台 `9100`），并确认四个抓取目标 `up`、`up{job="node-exporter"}` 三系列为 `1`。期间处置两起运行故障——Prometheus 容器 hostPath 权限崩溃（[AIOPS-ISSUE-005](aiops/ISSUES.md)）与 S2 云安全组未放行 `9100`（[AIOPS-ISSUE-006](aiops/ISSUES.md)）——诊断见[诊断历史](aiops/diagnostics/history/README.md)。结案依据用户确认，脱敏原始输出未归档。方案见[采集交接](aiops/handoffs/2026-12-07-AIOPS-006.md)。
 - `AIOPS-007` 待执行：2026-12-07 Agent2 已登记任务并提供阶段 B 指导（Grafana 单副本落在 node3、admin 凭证就地生成入 Secret 不入库、ConfigMap 声明式注册 Prometheus 数据源、`port-forward` 验收与回滚）。用户确认本轮动作尚未执行，故保持 `TODO`，等待用户按交接文件执行；本轮不含面板，主机层面板留作下一阶段。方案见[展示交接](aiops/handoffs/2026-12-07-AIOPS-007.md)。
-- 同步：2026-12-05 另一台电脑已提交并推送进展（`8cd15c1`）。2026-12-06 本机经用户授权 `git fetch`、`git pull --ff-only` 对齐后，按用户授权提交并推送 `90455bf`（阶段 B 执行记录）及本次结案提交，`main` 与 `origin/main` 同步结果以 Git 记录为准。
+- 同步：2026-12-05 另一台电脑已提交并推送进展（`8cd15c1`）。2026-12-06 本机经用户授权 `git fetch`、`git pull --ff-only` 对齐，并推送 `90455bf`、`2142ec4`。2026-12-07 推送 `6140908`、`fad766b`、`eb663c5`、`86124aa`；期间 SSH 22 与 `ssh.github.com:443` 多次被连接重置（间歇性链路问题），重试后成功，`main` 与 `origin/main` 已一致。
