@@ -1,3 +1,6 @@
 # AIOps 智能运维平台 诊断历史
 
-当前无历史故障。Agent4 按日期和事件 ID 新增报告，保留时间窗、组件、脱敏证据、假设与根因、影响、解决建议、验证和长期预防。问题记录链接到此处。
+- [2026-12-07 · AIOPS-006 Prometheus 容器 CrashLoopBackOff（hostPath 权限）](2026-12-07-AIOPS-006-prometheus-crashloop.md)
+- [2026-12-07 · AIOPS-006 S2 node-exporter 抓取超时（云安全组未放行 9100）](2026-12-07-AIOPS-006-s2-9100-securitygroup.md)
+
+Agent4 按日期和事件 ID 新增报告，保留时间窗、组件、脱敏证据、假设与根因、影响、解决建议、验证和长期预防。问题记录链接到此处。

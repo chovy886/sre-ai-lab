@@ -74,5 +74,12 @@
 ## 主机层监控部署（2026-12-06，已按用户确认结案）
 
 - 用户在 S1 执行 `kubectl apply` 部署 `monitoring` 命名空间的 node-exporter DaemonSet（hostNetwork/hostPID，tolerations 覆盖控制面污点）与 headless Service，镜像 `quay.io/prometheus/node-exporter:v1.8.2`，按目标 registry 经轩辕 `-quay` 加速。
-- 三台按需放行内网 `9100/tcp`；`firewalld` 状态与放行渠道（主机防火墙或云安全组）未回传，缺口保留待补。
+- 三台放行内网 `9100/tcp`；2026-12-07 查明放行渠道为云安全组（主机 `firewalld` 未启用、未安装 `firewall-cmd`），S2 曾漏配并已补齐，原"放行渠道与一致性未回传"缺口关闭，见下方"监控采集部署与运行故障"。
 - 用户 2026-12-06 确认执行与验证通过（三台 node-exporter 就绪、`9100` 返回主机指标）。结案依据为用户确认，脱敏原始输出未归档；需要补档时按[监控交接](handoffs/2026-12-04-AIOPS-005.md)的证据清单采集。
+
+## 监控采集部署与运行故障（2026-12-07）
+
+- Prometheus：`monitoring/prometheus` 单副本 Deployment 落在 node3（`nodeSelector`），`hostPath /var/lib/prometheus` 挂到容器 `/prometheus`，ConfigMap 静态抓取三台 `9100` 与自身 `9090`。用户执行阶段 B 并确认四个抓取目标 `up`、`up{job="node-exporter"}` 三系列为 `1`；脱敏原始输出未归档。形态见[决策记录](DECISIONS.md)，方案见[采集交接](handoffs/2026-12-07-AIOPS-006.md)。
+- 运行故障 1（已处置）：Prometheus 容器启动即 panic，`open /prometheus/queries.active: permission denied`。根因：官方镜像以非 root（UID 65534）运行，`hostPath` 数据目录为 `root:root 0755`。处置：`/var/lib/prometheus` 属主改为 `65534:65534`。见[诊断](diagnostics/history/2026-12-07-AIOPS-006-prometheus-crashloop.md)。
+- 运行故障 2（已处置）：S2（node2）`10.0.0.3:9100` 抓取 `context deadline exceeded`（时长≈`scrape_timeout`，被静默丢弃而非拒绝）。node2 主机侧正常（`node_exporter` 监听 `*:9100`、本机可读、`firewalld` inactive）；根因为云安全组未放行 S2 内网 `9100/tcp`。处置：云安全组补放行（仅内网）后四目标全 `up`。见[诊断](diagnostics/history/2026-12-07-AIOPS-006-s2-9100-securitygroup.md)。
+- 约定：监控组件容器数据目录须对镜像运行用户可写（Prometheus/Grafana 均为非 root）；重装或换节点须重建属主或由初始化脚本保证。

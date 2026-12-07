@@ -6,5 +6,7 @@
 | AIOPS-ISSUE-002 | 开放 | S2 当前启用仓库没有匹配的 Kubernetes 组件包，现有 containerd 候选与原提案不符 | Agent2 | 在 `AIOPS-003` 中复核候选来源及初装和升级兼容性，记录用户确认的方案 |
 | AIOPS-ISSUE-003 | 已关闭 | node3 的 `kubeadm join` 曾卡在 `[discovery]`：连 `https://10.0.4.8:6443` 持续超时，CRI 检查本身正常。根因为内网防火墙未放行 6443/tcp | Agent2 | 2026-12-04 用户开通防火墙后 join 成功 |
 | AIOPS-ISSUE-004 | 已关闭 | CoreDNS Pod 曾因缺 `loopback` 插件无法建 sandbox：RPM 装到 `/usr/libexec/cni`，containerd 默认 `/opt/cni/bin` | Agent2 | 2026-12-04 复制插件到 `/opt/cni/bin` 后 CoreDNS Running |
+| AIOPS-ISSUE-005 | 已关闭 | Prometheus（`monitoring`，node3）容器启动即 panic：`open /prometheus/queries.active: permission denied`。根因：官方镜像以非 root（65534）运行，hostPath `/var/lib/prometheus` 为 `root:root 0755`，进程无写权限 | Agent2 | 2026-12-07 把数据目录属主改为 `65534` 后容器恢复 Running；诊断见 [diagnostics/history/2026-12-07-AIOPS-006-prometheus-crashloop.md](diagnostics/history/2026-12-07-AIOPS-006-prometheus-crashloop.md) |
+| AIOPS-ISSUE-006 | 已关闭 | S2（node2）`10.0.0.3:9100` 抓取 `context deadline exceeded`。node2 主机侧正常（`node_exporter` 监听、本机可读、无 firewalld），根因为云安全组未放行该实例内网 `9100/tcp` | Agent2 | 2026-12-07 云安全组补放行内网 `9100` 后四目标全 `up`；诊断见 [diagnostics/history/2026-12-07-AIOPS-006-s2-9100-securitygroup.md](diagnostics/history/2026-12-07-AIOPS-006-s2-9100-securitygroup.md) |
 
-尚无运行故障。新增问题记录现象、影响、脱敏证据、跟进动作和关闭证据。
+运行故障记录见 [diagnostics/history/](diagnostics/history/README.md)。新增问题记录现象、影响、脱敏证据、跟进动作和关闭证据。
