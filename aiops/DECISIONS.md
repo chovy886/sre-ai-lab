@@ -40,3 +40,12 @@
 - 采用细节：单副本、`nodeSelector` 指向 node3（候选监控节点）、数据目录 `/var/lib/prometheus`、静态 target 指向三个节点内网 IP 的 `9100`、保留 15 天、不加认证也不对公网开放。
 - 影响与风险：单副本无高可用，节点故障即监控中断，指标数据不备份、随节点丢失；监控与测试 Pod 争用 S3 内存；`Quay` 镜像标签与加速依赖第三方源。
 - 复核条件：节点内存出现挤压或驱逐、需要保留更长期数据、需要跨节点高可用，或决定升级到 Prometheus 3.x 时，重新评估形态与位置。
+
+## 2026-12-07：Grafana 形态与凭证管理（拟议，随本轮执行验证）
+
+- 背景：`AIOPS-006` 已建立 Prometheus 采集，`PROJECT.md` 第 1 层要求主机层指标用 Grafana 展示。
+- 采用：单副本 Deployment，落在 node3，与 Prometheus 同节点；数据目录 `/var/lib/grafana` 用 `hostPath`；数据源通过 ConfigMap provisioning 声明式注册，指向集群内 `prometheus.monitoring.svc:9090`；面板后续沿用同一 provisioning 方式管理，不手工点选。
+- 凭证：admin 账户在服务器上就地生成密码并写入 Secret，仓库只记录 Secret 名称与创建方式，不记录账号密码，也不使用默认 `admin/admin`。
+- 不采用：部署到 S1 控制面（控制面单点不宜再承载展示负载）；把 `3000` 暴露到公网（评审已明确未经评审不跨公网开放监控端口，查看面板走本机 SSH 隧道）；引入 Grafana Operator（组件成本超过当前余量）。
+- 影响与风险：单副本无高可用；面板与账号哈希存于节点本地目录，随节点丢失；与 Prometheus 同节点，node3 故障时采集与展示一并中断；`GF_SECURITY_ADMIN_PASSWORD` 只在首次初始化时生效。
+- 复核条件：需要高可用、多用户权限分层、对外访问或集中身份认证时，重新评估并走评审。

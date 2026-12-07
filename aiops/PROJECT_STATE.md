@@ -7,5 +7,6 @@
 - `AIOPS-003` 已验收：S1–S3 安装 kubeadm/kubelet/kubectl `1.36.7` 与 containerd。运行时改自 `AppStream` 的 `containerd 1.7.29`（GitHub 静态包下载不稳定），后续再评估升级。
 - `AIOPS-004` 已验收：S1 控制面 + S2/S3 worker，三台 `Ready`，Flannel/kube-proxy/CoreDNS 正常。
 - `AIOPS-005` 已验收 / Agent2 / `DONE`：主机层监控 Node Exporter。2026-12-06 用户跳过部署前预检、直接执行阶段 B（`monitoring` 命名空间、node-exporter DaemonSet 与 headless Service，三台各一实例，hostNetwork，`9100`）并确认验证通过。结论依据用户确认，脱敏原始输出未归档。下一步可在集群层指标（kube-state-metrics、kubelet/cAdvisor）或接入 Prometheus 采集中选择，需新建任务并指定唯一 Owner。方案见[监控交接](handoffs/2026-12-04-AIOPS-005.md)。
-- `AIOPS-006` / Agent2 / `IN_PROGRESS`：Prometheus 采集主机指标。2026-12-07 用户选择先打通采集链路；Agent2 已给出阶段 B 指导（Prometheus 单副本 Deployment 落在 node3、hostPath 数据目录 `/var/lib/prometheus`、ConfigMap 静态抓取三个 node-exporter 目标、ClusterIP Service 与 `port-forward` 验收方式），并记录[部署形态决策](DECISIONS.md)。待用户回传执行与验证结果，未验收前不标记 `DONE`。方案见[采集交接](handoffs/2026-12-07-AIOPS-006.md)。
+- `AIOPS-006` / Agent2 / `REVIEW`：Prometheus 采集主机指标。2026-12-07 用户报告阶段 B 已执行完成；验收输出未回传、未独立验证，故列 `REVIEW`，确认三台主机目标 `up` 后转 `DONE`。方案见[采集交接](handoffs/2026-12-07-AIOPS-006.md)。
+- `AIOPS-007` / Agent2 / `IN_PROGRESS`：Grafana 展示主机层指标。2026-12-07 用户选择继续推进展示层；Agent2 已给出阶段 B 指导（ConfigMap 声明式注册 Prometheus 数据源、admin 凭证在服务器就地生成并存入 Secret、验收与回滚），主机层面板留作下一阶段。见[展示交接](handoffs/2026-12-07-AIOPS-007.md)与[决策记录](DECISIONS.md)。
 - S1–S3 同一 VPC，云侧子网/路由允许互通；六个私网方向 Ping 均为 3 发 3 收，TCP 22 均可建立连接，但不代表 SSH 身份验证成功。用户确认 S4 独立、不接入 S1–S3 私网，S3/S4 地址重复因网络隔离而正常，并确认云服务配置和安全策略符合要求。该安全策略结论依据用户确认，未对具体云规则进行独立审计。环境盘点问题已关闭，记录见[问题记录](ISSUES.md)。
