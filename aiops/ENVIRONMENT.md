@@ -61,7 +61,7 @@
 
 ## CNI 插件路径（2026-12-04）
 
-- Flannel DaemonSet 在 node1/node2/node3 均 Running，VXLAN 正常。
+- Flannel DaemonSet 在 node1/node2/node3 均 Running。**此处当时的"VXLAN 正常"仅依据组件 Running，未实测跨节点数据面**；2026-12-08 复测发现 S1–S3 安全组未放行 `8472/udp`，跨节点 Pod 网络实际不通，补放行后恢复，见[诊断](diagnostics/history/2026-12-08-AIOPS-007-grafana-502-crossnode-vxlan.md)。
 - CoreDNS 因缺少 `loopback` 插件无法建 sandbox：RPM 的 `containernetworking-plugins` 位于 `/usr/libexec/cni`，而 containerd 默认 `bin_dir = /opt/cni/bin`。
 - 处理：把基础插件放入 `/opt/cni/bin`，与 Flannel initContainer 写入的位置一致。
 
