@@ -49,3 +49,12 @@
 - 不采用：部署到 S1 控制面（控制面单点不宜再承载展示负载）；把 `3000` 暴露到公网（评审已明确未经评审不跨公网开放监控端口，查看面板走本机 SSH 隧道）；引入 Grafana Operator（组件成本超过当前余量）。
 - 影响与风险：单副本无高可用；面板与账号哈希存于节点本地目录，随节点丢失；与 Prometheus 同节点，node3 故障时采集与展示一并中断；`GF_SECURITY_ADMIN_PASSWORD` 只在首次初始化时生效。
 - 复核条件：需要高可用、多用户权限分层、对外访问或集中身份认证时，重新评估并走评审。
+
+## 2026-12-08：Grafana 面板管理方式（拟议，随本轮执行验证）
+
+- 背景：`AIOPS-007` 已打通 Grafana → Prometheus 数据源，`PROJECT.md` 第 1 层要求主机层指标用 Grafana 展示，需要落地面板。
+- 采用：面板走文件式 provisioning——provider ConfigMap 指向 `/var/lib/grafana/dashboards`，面板 JSON 由 ConfigMap 提供，改动以 `kubectl apply` 版本化，不在 UI 手工点选。数据源 uid 固定为 `prometheus`，面板按 uid 引用，避免随机 uid 变化导致面板失联。
+- 迁移：`AIOPS-007` 建的数据源为随机 uid，本轮用 provisioning 的 `deleteDatasources` 按名称删除后以固定 uid 重建；当前无面板、无告警规则引用旧 uid。
+- 不采用：面板在 UI 手工创建（不可复现、随数据目录丢失）；从 `grafana.com` 导入面板 ID（依赖境外网络，本环境不稳）。
+- 影响与风险：面板随 ConfigMap 版本化，改动需 `apply` 并随 Deployment 重建生效；`deleteDatasources` 会在每次 Grafana 启动时先删后建数据源（uid 稳定，无实质影响），uid 稳定后可移除该项；固定 uid 若日后改动需同步面板引用。
+- 复核条件：需要多数据源、跨环境模板变量或面板归他人维护时，重新评估。
