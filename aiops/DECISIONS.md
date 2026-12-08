@@ -53,8 +53,10 @@
 ## 2026-12-08：Grafana 面板管理方式（拟议，随本轮执行验证）
 
 - 背景：`AIOPS-007` 已打通 Grafana → Prometheus 数据源，`PROJECT.md` 第 1 层要求主机层指标用 Grafana 展示，需要落地面板。
-- 采用：面板走文件式 provisioning——provider ConfigMap 指向 `/var/lib/grafana/dashboards`，面板 JSON 由 ConfigMap 提供，改动以 `kubectl apply` 版本化，不在 UI 手工点选。数据源 uid 固定为 `prometheus`，面板按 uid 引用，避免随机 uid 变化导致面板失联。
+- 采用（第一阶段，`AIOPS-008`）：面板走文件式 provisioning——provider ConfigMap 指向 `/var/lib/grafana/dashboards`，面板 JSON 由 ConfigMap 提供，改动以 `kubectl apply` 版本化。数据源 uid 固定为 `prometheus`，面板按 uid 引用，避免随机 uid 变化导致面板失联。
+- 采用（第二阶段，`AIOPS-009`）：先把 provisioning 跑通，再在浏览器 Grafana 面板编辑器里手写 PromQL 建面板，用于练习查询语言与可视化配置；练习成果导出 JSON 后回灌为 ConfigMap，才算纳入版本管理。
+- 边界：provisioned 仪表盘 `AIOps 主机概览` 为只读（provider 设 `allowUiUpdates: false`），手工面板另建新仪表盘，两者互不覆盖。
 - 迁移：`AIOPS-007` 建的数据源为随机 uid，本轮用 provisioning 的 `deleteDatasources` 按名称删除后以固定 uid 重建；当前无面板、无告警规则引用旧 uid。
-- 不采用：面板在 UI 手工创建（不可复现、随数据目录丢失）；从 `grafana.com` 导入面板 ID（依赖境外网络，本环境不稳）。
-- 影响与风险：面板随 ConfigMap 版本化，改动需 `apply` 并随 Deployment 重建生效；`deleteDatasources` 会在每次 Grafana 启动时先删后建数据源（uid 稳定，无实质影响），uid 稳定后可移除该项；固定 uid 若日后改动需同步面板引用。
+- 不采用：从 `grafana.com` 导入面板 ID（依赖境外网络，本环境不稳）。
+- 影响与风险：面板随 ConfigMap 版本化，改动需 `apply` 并随 Deployment 重建生效；`deleteDatasources` 在每次 Grafana 启动时先删后建数据源（uid 稳定，无实质影响），uid 稳定后可移除该项；手工面板存于 node3 `/var/lib/grafana`（`grafana.db`），不在 Git，随节点重建或数据目录丢失而消失。
 - 复核条件：需要多数据源、跨环境模板变量或面板归他人维护时，重新评估。
