@@ -6,6 +6,7 @@
 
 - GitHub Private 是双电脑唯一的工程状态共享中心。从仓库 Markdown 和 Git 证据恢复进度，禁止用聊天记忆代替。
 - 保留他人未提交修改。重要任务建议独立分支，并发写入建议使用 Git Worktree 并预先划定写集。禁止 force push。由用户决定是否推送。
+- Git 提交由用户统一发起。日常更新只修改并保留在工作区，不逐次 `git add`、`git commit` 或 `git push`；收到用户明确说“提交”后，再统一检查差异并提交。推送仍按用户当次指令执行。
 - 每项任务仅有一个 Owner。状态只用 `TODO`、`IN_PROGRESS`、`BLOCKED`、`REVIEW`、`DONE`。实际验证后才能标记 `DONE`。
 - 更新 `TASKS.md`、`PROJECT_STATE.md`、`GLOBAL_STATUS.md`。有问题更新 `ISSUES.md`，有架构决定更新 `DECISIONS.md`，需要接力时新增 `handoffs/`。重要架构调整先提案评审。
 - 所有 Agent 默认无 SSH 权限。Agent2 提供目标机器、执行身份、完整命令、配置、验证与回滚，由用户手动执行和反馈。未来远程操作须有用户明确授权和安全的执行环境。
