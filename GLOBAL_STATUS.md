@@ -1,10 +1,10 @@
 # 全局状态
 
-记录日期 2026-12-10。AIOps 的主机层监控链路与 Grafana 主机面板已验收；进入 PromQL 浏览器练习。
+记录日期 2026-12-10。AIOps 的主机层监控与 Grafana 展示已完成；进入集群层指标采集。
 
 | 项目 | 当前任务 | Owner | 状态 |
 | --- | --- | --- | --- |
-| AIOps | [AIOPS-009](aiops/TASKS.md) Grafana 手写 PromQL 练习面板 | Agent2 | IN_PROGRESS |
+| AIOps | [AIOPS-010](aiops/TASKS.md) 集群层指标采集 | Agent2 | IN_PROGRESS |
 | CI/CD | [CICD-001](cicd/TASKS.md) 最小发布链路评审 | Agent3 | TODO |
 | ELK | [ELK-001](elk/TASKS.md) 日志链路与资源评审 | Agent3 | TODO |
 
@@ -17,5 +17,6 @@
 - `AIOPS-006` 已验收：2026-12-07 用户执行阶段 B 完成（Prometheus 单副本落在 node3、静态抓取三台 `9100`），并确认四个抓取目标 `up`、`up{job="node-exporter"}` 三系列为 `1`。期间处置两起运行故障——Prometheus 容器 hostPath 权限崩溃（[AIOPS-ISSUE-005](aiops/ISSUES.md)）与 S2 云安全组未放行 `9100`（[AIOPS-ISSUE-006](aiops/ISSUES.md)）——诊断见[诊断历史](aiops/diagnostics/history/README.md)。结案依据用户确认，脱敏原始输出未归档。方案见[采集交接](aiops/handoffs/2026-12-07-AIOPS-006.md)。
 - `AIOPS-007` 已验收：2026-12-08 用户执行部署（Grafana 单副本落在 node3、admin 密码由用户指定并入 Secret 不入库、ConfigMap 声明式注册 Prometheus 数据源），并确认经 Grafana 数据源代理查询 `up` 返回 `HTTP 200`、四系列均为 `1`。期间处置跨节点 Pod 网络故障：代理查询返回 `502`，Agent4 诊断为 S1–S3 云安全组未放行节点间 `8472/udp`（Flannel VXLAN 封装包被丢），见[AIOPS-ISSUE-007](aiops/ISSUES.md)与[诊断历史](aiops/diagnostics/history/README.md)。结案依据用户确认，脱敏原始输出未归档；主机层面板留作下一阶段。方案见[展示交接](aiops/handoffs/2026-12-07-AIOPS-007.md)。
 - `AIOPS-008` 已验收：2026-12-10 用户通过 SSH 隧道在浏览器访问 Grafana，确认「AIOps 主机概览」的 CPU、内存、磁盘、网络与负载五个面板均显示数据。主机层监控形成 Node Exporter → Prometheus → Grafana 的可视化闭环，`PROJECT.md` 第 1 层验收完成。验收依据用户现场确认，脱敏原始输出未归档。方案见[面板交接](aiops/handoffs/2026-12-08-AIOPS-008.md)。
-- `AIOPS-009` 进行中：Grafana 浏览器手写 PromQL 练习。Agent2 已提供独立仪表盘与三个查询练习，要求在 provisioned 只读面板之外另建可编辑仪表盘，至少保存三个由用户手写 PromQL 驱动的面板并确认图形有数据。待用户执行和回传结果；方案见[练习交接](aiops/handoffs/2026-12-10-AIOPS-009.md)与[决策记录](aiops/DECISIONS.md)。
-- 同步：2026-12-05 另一台电脑已提交并推送进展（`8cd15c1`）。2026-12-06 本机经用户授权 `git fetch`、`git pull --ff-only` 对齐，并推送 `90455bf`、`2142ec4`。2026-12-07 推送 `6140908`、`fad766b`、`eb663c5`、`86124aa`；期间 SSH 22 与 `ssh.github.com:443` 多次被连接重置（间歇性链路问题），重试后成功。2026-12-08 推送 `e1c2f91`（AIOPS-007 结案）、`05ef14a`（AIOPS-008 登记）、`7272d2f`（AIOPS-009 登记与两阶段计划）。2026-12-10 按用户验收更新 AIOPS-008 为 `DONE`、启动 AIOPS-009。
+- `AIOPS-009` 已验收：2026-12-10 用户在 Grafana 中另建可编辑仪表盘，按指导完成三个自写 PromQL 面板并确认图形正常显示；独立练习盘与只读的「AIOps 主机概览」并存。验收依据用户确认，手工盘 JSON 未导出归档。
+- `AIOPS-010` 进行中：集群层指标采集（kube-state-metrics + kubelet/cAdvisor）。Agent2 已提供在 S1 手动执行的完整清单、分阶段验证与回滚；待用户执行并回传证据。方案见[集群指标交接](aiops/handoffs/2026-12-10-AIOPS-010.md)。
+- 同步：2026-12-05 另一台电脑已提交并推送进展（`8cd15c1`）。2026-12-06 本机经用户授权 `git fetch`、`git pull --ff-only` 对齐，并推送 `90455bf`、`2142ec4`。2026-12-07 推送 `6140908`、`fad766b`、`eb663c5`、`86124aa`；期间 SSH 22 与 `ssh.github.com:443` 多次被连接重置（间歇性链路问题），重试后成功。2026-12-08 推送 `e1c2f91`（AIOPS-007 结案）、`05ef14a`（AIOPS-008 登记）、`7272d2f`（AIOPS-009 登记与两阶段计划）。2026-12-10 按用户验收更新 AIOPS-008 与 AIOPS-009 为 `DONE`，启动 AIOPS-010。

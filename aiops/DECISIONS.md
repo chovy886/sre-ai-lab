@@ -60,3 +60,12 @@
 - 不采用：从 `grafana.com` 导入面板 ID（依赖境外网络，本环境不稳）。
 - 影响与风险：面板随 ConfigMap 版本化，改动需 `apply` 并随 Deployment 重建生效；`deleteDatasources` 在每次 Grafana 启动时先删后建数据源（uid 稳定，无实质影响），uid 稳定后可移除该项；手工面板存于 node3 `/var/lib/grafana`（`grafana.db`），不在 Git，随节点重建或数据目录丢失而消失。
 - 复核条件：需要多数据源、跨环境模板变量或面板归他人维护时，重新评估。
+
+## 2026-12-10：集群层采集采用 kube-state-metrics 与 kubelet 直抓（拟议，随本轮执行验证）
+
+- 背景：主机层 node-exporter 只能提供操作系统指标，`PROJECT.md` 第 2 层要求覆盖 Node、Pod、Deployment、StatefulSet、容器 CPU/内存、资源使用率、重启与异常状态。
+- 采用：单副本 kube-state-metrics 部署在 node3，通过 API Server list/watch 生成对象状态指标；Prometheus 直接抓取三台 kubelet 的 `/metrics` 与 `/metrics/cadvisor`，使用 Pod 内挂载的 ServiceAccount token 认证，并为读取 kubelet 指标设置最小 RBAC。
+- 取舍：kube-state-metrics 负责“集群对象期望/实际状态”，cAdvisor 负责“容器实际资源消耗”，node-exporter 继续负责“主机资源”，三者不重复。暂不引入 Prometheus Operator、kube-prometheus 或中继代理，避免在当前 3.6 GiB 节点上增加组件与运行复杂度。
+- 安全：kubelet 与 kube-state-metrics 端口只走 S1–S3 内网；kubelet 自签名证书在本学习环境使用 `insecure_skip_verify`，生产环境必须换成正确 CA 和主机名校验。
+- 影响与风险：kubelet 指标比 node-exporter 更重，增加 Prometheus 存储与内存消耗；kube-state-metrics 依赖 API Server 可用；三台节点间安全组需放行内网 `10250/tcp`。
+- 复核条件：出现 Prometheus 内存压力、kubelet 指标量过大、节点扩大到多控制面，或需要按租户隔离采集权限时，重新评估采集范围、采样间隔与组件形态。
