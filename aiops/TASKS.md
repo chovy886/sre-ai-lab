@@ -11,7 +11,7 @@
 | AIOPS-007 | Grafana 展示主机层指标 | Agent2 | DONE | AIOPS-006 | Grafana 单副本在 node3 运行；数据源自动注册为 Prometheus；经 Grafana 数据源代理查询 `up` 返回四个系列 | `main`；写集：任务、项目与全局状态、决策记录、交接文件、项目环境；2026-12-08 用户执行部署，经 Grafana 数据源代理查询 `up` 返回 `HTTP 200` 且四系列均为 `1`；期间故障已由 Agent4 诊断闭环（代理查询 `502`，根因 S1–S3 云安全组未放行 `8472/udp` 致跨节点 VXLAN 中断，[AIOPS-ISSUE-007](ISSUES.md)），见[诊断记录](diagnostics/history/2026-12-08-AIOPS-007-grafana-502-crossnode-vxlan.md)。结论依据用户确认，脱敏原始输出未归档。面板留作下一阶段，方案见[展示交接](handoffs/2026-12-07-AIOPS-007.md) |
 | AIOPS-008 | Grafana 主机层面板（CPU、内存、磁盘、网络、负载） | Agent2 | DONE | AIOPS-007 | Grafana 在 AIOps 文件夹下出现主机概览面板，五个面板查询到 node-exporter 指标 | `main`；2026-12-10 用户通过 SSH 隧道访问 Grafana，确认「AIOps 主机概览」CPU、内存、磁盘、网络与负载五个面板均显示数据。验收依据用户现场确认，脱敏原始输出未归档；方案与验收方法见[面板交接](handoffs/2026-12-08-AIOPS-008.md) |
 | AIOPS-009 | Grafana 浏览器手写 PromQL 练习面板 | Agent2 | DONE | AIOPS-008 | 在浏览器面板编辑器用自写 PromQL 新建独立仪表盘并保存，至少三个面板查询到 node-exporter 指标并正常渲染 | `main`；2026-12-10 用户在 Grafana 中另建可编辑仪表盘，完成 CPU 忙碌率、接收流量、磁盘使用率三个手写 PromQL 面板并确认图形显示；只读 provisioned 主机概览保留。验收依据用户确认，手工仪表盘 JSON 未导出归档；方案见[练习交接](handoffs/2026-12-10-AIOPS-009.md)与[决策记录](DECISIONS.md) |
-| AIOPS-010 | 集群层指标采集（kube-state-metrics + kubelet/cAdvisor） | Agent2 | IN_PROGRESS | AIOPS-006 | kube-state-metrics 与 kubelet/cAdvisor 抓取目标均 `health=up`；Prometheus 可查集群对象、节点状态与容器资源指标 | `main`；2026-12-10 用户回传前置检查通过（三台 `Ready`、`readyz` 通过、Prometheus 使用 `monitoring/default`），并备份 `prometheus.yml`；2026-12-13 用户确认备份文件非空且保留原有抓取任务，具体行数与任务名输出未回传。kube-state-metrics、kubelet 授权、Prometheus 抓取配置和验收尚未执行；旧 RBAC/TLS 草案待复核。接手信息见[HANDOFF](../HANDOFF.md)与[集群指标方案](handoffs/2026-12-10-AIOPS-010.md) |
+| AIOPS-010 | 集群层指标采集（kube-state-metrics + kubelet/cAdvisor） | Agent2 | IN_PROGRESS | AIOPS-006 | kube-state-metrics 与 kubelet/cAdvisor 抓取目标均 `health=up`；Prometheus 可查集群对象、节点状态与容器资源指标 | `main`；2026-12-10 用户回传前置检查通过并备份 `prometheus.yml`。阶段 3 已于 2026-12-13 通过：kube-state-metrics `v2.20.0` 运行、最小 RBAC、日志、版本和直接对象指标均验证成功。用户决定暂缓阶段 4，Prometheus 配置未修改、未重启；方案见[Prometheus 接入](handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)。kubelet RBAC/TLS 与集群层整体验收仍未完成。阶段 3 证据见[kube-state-metrics 交接](handoffs/2026-12-13-AIOPS-010-kube-state-metrics.md) |
 
 新任务沿用此表，记录依赖与验收证据。状态按全局工作流维护。实施任务补充用户执行和验证观察，交接确认后更新唯一 Owner。
 
@@ -21,7 +21,7 @@
 | --- | --- | --- | --- |
 | 1 | 集群前置检查 | 已完成 | 用户回传三台节点 `Ready`、`readyz` 通过、Prometheus 使用 `monitoring/default`。 |
 | 2 | 备份现有 Prometheus 配置 | 已完成 | 备份路径 `/root/aiops/prometheus-config.before-010.yml`；用户于 2026-12-13 确认文件非空且包含原抓取任务，原始输出未归档。 |
-| 3 | 部署并单独验证 kube-state-metrics | 待执行 | 下一会话先复核当前官方支持矩阵与最小权限要求，再向用户提供单一可验证阶段。 |
-| 4 | 接入 kube-state-metrics 抓取 | 待执行 | 仅在阶段 3 通过后修改 Prometheus 配置，并验证原有主机采集不受影响。 |
+| 3 | 部署并单独验证 kube-state-metrics | DONE | 2026-12-13 用户完成 `v2.20.0` 部署与验证：Pod `1/1 Running`、重启 `0`、位于 node3；Endpoints `10.244.1.7:8080`；镜像与 telemetry build info 均为 `v2.20.0`，日志无错误；RBAC 四类允许资源为 `yes`、敏感资源为 `no`；`kube_node_info=3`、`kube_pod_info=18`、Deployment 系列 `4`、重启系列 `18`。见[阶段 3 交接](handoffs/2026-12-13-AIOPS-010-kube-state-metrics.md)。 |
+| 4 | 接入 kube-state-metrics 抓取 | 用户决定暂缓 | 阶段 3 已通过；用户选择暂不执行本阶段，Prometheus 配置未修改、未重启。方案保留在[Prometheus 接入交接](handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)，恢复前须重新检查现场状态。 |
 | 5 | 设计、复核并实施 kubelet/cAdvisor 采集 | 待执行 | 原交接中的 `monitoring/default` 宽权限与 `insecure_skip_verify: true` 不得直接执行，须复核专用 ServiceAccount、最小 RBAC、可信 TLS 与 `10250/tcp` 连通性。 |
 | 6 | 完整验收 | 待执行 | 所有目标 `health=up`，并能查询节点、Pod、Deployment、容器资源及重启指标；只在实际验证后标记 `DONE`。 |

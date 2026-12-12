@@ -6,6 +6,8 @@
 - [2026-12-08 · AIOPS-008 Grafana 主机层面板](2026-12-08-AIOPS-008.md)
 - [2026-12-10 · AIOPS-009 Grafana 手写 PromQL 练习面板](2026-12-10-AIOPS-009.md)
 - [2026-12-10 · AIOPS-010 集群层指标采集](2026-12-10-AIOPS-010.md)
+- [2026-12-13 · AIOPS-010 独立部署 kube-state-metrics](2026-12-13-AIOPS-010-kube-state-metrics.md)
+- [2026-12-13 · AIOPS-010 将 kube-state-metrics 接入 Prometheus](2026-12-13-AIOPS-010-prometheus-ksm.md)
 - [2026-12-04 · AIOPS-004 集群初始化与节点加入](2026-12-04-AIOPS-004.md)
 - [2026-12-04 · AIOPS-003 节点基础软件安装](2026-12-04-AIOPS-003.md)
 

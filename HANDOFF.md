@@ -3,8 +3,8 @@
 - 交接日期：2026-12-13，Asia/Shanghai。
 - 当前 Agent：Agent2，SRE 实施指导。
 - 当前任务：`AIOPS-010`，集群层指标采集（kube-state-metrics + kubelet/cAdvisor）。
-- 任务状态：`IN_PROGRESS`。前置检查和配置备份已完成，集群采集组件尚未部署，不能按 `DONE` 接手。
-- 分支：`main`。交接整理前与 `origin/main` 同步于提交 `0173af1`。
+- 任务状态：`IN_PROGRESS`。阶段 3 已完成：kube-state-metrics 运行、RBAC、日志、版本和直接指标全部验证通过。用户于 2026-12-13 决定暂不执行阶段 4；Prometheus 配置未修改、未重启。父任务尚未整体完成。
+- 分支：`main`。接手时已与 `origin/main` 同步于提交 `cd3f932`；阶段 3 验收与暂缓决定记录在本次仓库更新中。
 - 操作方式：Agent 不 SSH、不远程执行。用户手工执行并回传脱敏结果；每次只推进一个可验证阶段。
 
 ## 1. 当前项目和具体模块
@@ -15,7 +15,7 @@
 - kubelet `/metrics`：节点运行信息。
 - kubelet `/metrics/cadvisor`：容器 CPU、内存等资源指标。
 
-本轮只完成了 Prometheus 原配置备份及其完整性确认，没有部署下列任何集群采集组件。
+本轮完成了 Prometheus 原配置备份及其完整性确认，并部署、验证 kube-state-metrics 阶段 3。用户随后决定暂缓 Prometheus 接入；阶段 4 方案已留存但没有执行。kubelet/cAdvisor 尚未部署。
 
 ## 2. 已完成工作与文件路径
 
@@ -26,9 +26,10 @@
 | AIOPS-010 前置检查 | 已完成 | 用户回传三台节点 `Ready`、`readyz` 通过、Prometheus 的 ServiceAccount 为空，即当前使用 `monitoring/default` |
 | 备份现有 Prometheus 配置 | 已完成 | S1 上 `/root/aiops/prometheus-config.before-010.yml` |
 | 检查备份文件 | 已完成，用户确认通过 | 用户确认文件非空并保留原有抓取任务；具体行数和任务名输出未回传 |
-| kube-state-metrics 部署 | 未执行 | 无集群对象，无部署证据 |
+| kube-state-metrics 复核与清单 | 已完成并部署 | 选定 `v2.20.0`（client-go `v1.36`）；专用 ServiceAccount 仅授予 nodes、pods、deployments、statefulsets 的 list/watch。见[kube-state-metrics 交接](aiops/handoffs/2026-12-13-AIOPS-010-kube-state-metrics.md) |
+| kube-state-metrics 阶段 3 | DONE | Pod `1/1 Running`、重启 `0`、位于 node3；Endpoints `10.244.1.7:8080`；最小 RBAC、日志、`v2.20.0` 版本与直接对象指标均验证通过 |
 | kubelet RBAC、TLS 与抓取配置 | 未执行 | 原草案需重新复核，不能直接照搬 |
-| Prometheus 新增抓取任务 | 未执行 | 当前 Prometheus 仍只有原任务 |
+| Prometheus 新增抓取任务 | 已暂缓 | 用户决定暂不执行阶段 4；当前 Prometheus 配置未修改、未重启 |
 
 本轮需要接续的台账文件：
 
@@ -91,7 +92,7 @@ fi
 | Node Exporter | 三个 Pod `Running`，每台一个 | 使用 hostNetwork，监听 `9100/tcp` |
 | Prometheus | 单副本 `Running`，位于 node3 | 当前使用 `monitoring/default`；原有 node-exporter 与 Prometheus 抓取任务工作正常 |
 | Grafana | 单副本 `Running`，位于 node3 | 用户已通过 SSH 隧道访问，「AIOps 主机概览」五个面板有数据 |
-| kube-state-metrics | 未部署 | 当前没有对应 Pod、Service、RBAC 或指标 |
+| kube-state-metrics | Running，阶段 3 已验收 | `v2.20.0`，node3，Endpoints `10.244.1.7:8080`，最小 RBAC 与直接指标通过 |
 | kubelet/cAdvisor 抓取 | 未部署 | 当前 Prometheus 未配置对应任务，RBAC/TLS 未实施 |
 | 集群层监控验收 | 未完成 | 缺少目标 `up` 和集群对象/容器指标查询证据 |
 
@@ -105,8 +106,8 @@ fi
 
 当前未解决问题：
 
-- `AIOPS-ISSUE-008`：原 AIOPS-010 草案计划给 `monitoring/default` 增加 `nodes`、`nodes/metrics`、`nodes/proxy`、`services/proxy` 等集群级权限，并设置 `insecure_skip_verify: true`。这些内容尚未执行，是否符合最小权限、可信 CA 和证书 SAN/主机名校验要求尚未复核。
-- kube-state-metrics `v2.14.0` 与 Kubernetes `1.36.7` 的兼容性尚未确认；版本标签只存在于草案中。
+- `AIOPS-ISSUE-008`：原 AIOPS-010 草案计划给 `monitoring/default` 增加 `nodes`、`nodes/metrics`、`nodes/proxy`、`services/proxy` 等集群级权限，并设置 `insecure_skip_verify: true`。阶段 3 已改为独立 ServiceAccount，仅授予 nodes、pods、deployments、statefulsets 的 list/watch；kubelet 权限、可信 CA 与证书 SAN/主机名校验仍待复核。
+- kube-state-metrics 阶段 3 已全部验证通过；用户决定暂缓 Prometheus 接入，父任务仍缺该阶段、kubelet/cAdvisor 和完整验收。
 - 三台节点当前 `10250/tcp` 监听、S1–S3 内网安全组放行、kubelet 服务证书 SAN/CA 均未在本轮重新采集证据。
 - 备份检查只得到用户“通过”的确认，具体行数和原有任务名输出尚未归档。
 
@@ -131,16 +132,16 @@ fi
 
 ### P1：先独立部署并验证 kube-state-metrics
 
-1. 依据当前官方发布信息确认适配 Kubernetes `1.36.7` 的 kube-state-metrics 版本和镜像来源。
-2. 给出专用 ServiceAccount、所需对象的最小 list/watch 权限、Deployment 和 Service，只含这一阶段所需内容。
-3. 在 S1 应用后验证 Pod、Service Endpoints、日志和直接指标输出，至少确认 `kube_node_info` 与 `kube_pod_info` 存在。
-4. 此时先不改 Prometheus；等待用户回传阶段结果后再推进。
+1. 已依据官方兼容矩阵选定 kube-state-metrics `v2.20.0`（client-go `v1.36`）和官方镜像路径。
+2. 已给出专用 ServiceAccount、仅四类对象的最小 list/watch 权限、Deployment 和 Service；清单与执行说明见[kube-state-metrics 交接](aiops/handoffs/2026-12-13-AIOPS-010-kube-state-metrics.md)。
+3. 阶段 3 已全部通过。
+4. 用户决定暂缓 Prometheus 接入，当前不进入阶段 4。
 
 ### P2：单独接入 kube-state-metrics 到 Prometheus
 
-1. 在保留原有两个抓取任务的前提下只追加 kube-state-metrics 任务。
-2. 更新 ConfigMap、重启 Prometheus，验证新目标 `health=up`，同时确认原有 node-exporter 目标仍为 `up`。
-3. 查询 `count(kube_node_info)` 和 `count(kube_pod_info)`，再检查 Deployment、Pod 状态与重启类指标。
+1. 阶段 3 已通过；用户决定暂缓本阶段。方案保留在[Prometheus 接入交接](aiops/handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)，恢复执行前须重新检查现场状态。
+2. 在保留原有的抓取任务的前提下，只追加 kube-state-metrics Service DNS 任务；更新 ConfigMap、重启 Prometheus，验证新目标 `health=up`。
+3. 确认原有 node-exporter 目标仍为 `up`，再查询 Node、Pod、Deployment 与重启指标。
 
 ### P3：复核并实施 kubelet/cAdvisor
 
@@ -161,7 +162,7 @@ fi
 以下内容不能自行推测：
 
 - 备份文件的实际行数，以及用户看到的原有 `job_name` 完整列表。
-- kube-state-metrics 最终应使用的兼容版本、镜像标签和拉取路径。
+- 阶段 4 尚未执行：kube-state-metrics 的 Prometheus 目标健康、查询结果和对原主机采集的影响均未产生；阶段 3 已验收。
 - S1–S3 当前 `10250/tcp` 的实际监听与安全组状态。
 - kubelet 服务证书的实际 CA、SAN 和应采用的主机名/IP。
 - Prometheus Pod 实际 ServiceAccount 名称之外的完整 Deployment 清单参数。

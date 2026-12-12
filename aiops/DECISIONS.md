@@ -80,3 +80,20 @@
 - 兼容性边界：`kube-state-metrics v2.14.0` 只是草案标签，尚未证明适用于 Kubernetes `1.36.7`；实施前必须依据当前官方发布与兼容信息选择镜像，不从旧清单自动沿用。
 - 影响与风险：分阶段会增加若干轮验证，但能区分“对象指标未部署”“RBAC 不足”“TLS 不匹配”“端口未放行”等问题，避免一次修改 Prometheus、kubelet 权限和三台节点网络后难以回滚。
 - 复核条件：kube-state-metrics 与 kubelet/cAdvisor 均通过验收后，可将 `AIOPS-010` 的实施方案固化为已完成决策；若后续引入多控制面、按租户隔离或更强认证要求，再次评审权限和采集形态。
+
+## 2026-12-13：kube-state-metrics 选用 v2.20.0 与最小权限
+
+- 背景：集群为 Kubernetes `v1.36.7`，阶段 3 需要先单独部署 kube-state-metrics；原草案的 `v2.14.0` 仅凭旧标签，不能作为兼容性证据。
+- 采用：按官方兼容矩阵选用 kube-state-metrics `v2.20.0`，其 Kubernetes `client-go` 为 `v1.36`；镜像为 `registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.20.0`，仍由现有 containerd 国内镜像映射拉取。单副本 Deployment 固定到 node3，Service 仅暴露 `8080/tcp`。
+- 权限：使用独立 `monitoring/kube-state-metrics` ServiceAccount，ClusterRole 仅允许 core/v1 `nodes`、`pods` 与 apps/v1 `deployments`、`statefulsets` 的 `list/watch`。未启用 ConfigMap、Secret、Service、RBAC、TokenReview、SubjectAccessReview、`nodes/proxy` 或 `services/proxy`，因此没有照抄官方完整示例中的无关权限。
+- 资源与安全：requests 为 `50m CPU / 64Mi`，limits 为 `200m CPU / 256Mi`；非 root、只读根文件系统、丢弃全部 capabilities、禁止提权并使用 `RuntimeDefault` seccomp。
+- 执行边界：阶段 3 只创建 kube-state-metrics 自身对象，不修改 Prometheus 配置，不触碰 `monitoring/default`，也不处理 kubelet/cAdvisor。
+- 影响与风险：对象覆盖限于当前验收所需四类；若后续需要 Job、HPA、PV 等指标，必须按实际需求单独扩权。版本不是最新版，但与本集群的 client-go 主版本对齐；升级 Kubernetes 时须重新核对兼容矩阵。
+- 复核条件：阶段 3 出现兼容性、内存或拉镜像问题，或集群升级 / 指标范围变化时重评版本、资源和权限。只有直接指标与最小权限验证通过，才进入 Prometheus 接入阶段。
+
+## 2026-12-13：暂缓 kube-state-metrics 接入 Prometheus
+
+- 背景：阶段 3 已完成，kube-state-metrics 运行、最小 RBAC、日志、版本和直接对象指标均验证通过。阶段 4 方案已准备，用户决定暂不执行。
+- 决定：保持现有 Prometheus ConfigMap 和 Deployment 不变，不重启 Prometheus；保留[Prometheus 接入方案](../handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)供以后恢复。
+- 影响：kube-state-metrics 目前只在容器内暴露对象指标，尚未进入 Prometheus 的抓取目标、TSDB 或 Grafana 查询链路。`AIOPS-010` 保持 `IN_PROGRESS`，阶段 4、kubelet/cAdvisor 和完整验收均未完成。
+- 复核条件：用户决定恢复 `AIOPS-010` 时，先重新检查节点、工作负载、Endpoints、Prometheus 配置和目标健康，再按方案执行；不能把当前方案视为已部署。
