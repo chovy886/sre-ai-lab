@@ -63,9 +63,20 @@
 
 ## 2026-12-10：集群层采集采用 kube-state-metrics 与 kubelet 直抓（拟议，随本轮执行验证）
 
+状态注记（2026-12-13）：本节为历史草案，未部署、未验收。其中 `monitoring/default` 授权、`insecure_skip_verify` 与 kube-state-metrics 版本标签受后续决策覆盖，下一会话须先复核。
+
 - 背景：主机层 node-exporter 只能提供操作系统指标，`PROJECT.md` 第 2 层要求覆盖 Node、Pod、Deployment、StatefulSet、容器 CPU/内存、资源使用率、重启与异常状态。
 - 采用：单副本 kube-state-metrics 部署在 node3，通过 API Server list/watch 生成对象状态指标；Prometheus 直接抓取三台 kubelet 的 `/metrics` 与 `/metrics/cadvisor`，使用 Pod 内挂载的 ServiceAccount token 认证，并为读取 kubelet 指标设置最小 RBAC。
 - 取舍：kube-state-metrics 负责“集群对象期望/实际状态”，cAdvisor 负责“容器实际资源消耗”，node-exporter 继续负责“主机资源”，三者不重复。暂不引入 Prometheus Operator、kube-prometheus 或中继代理，避免在当前 3.6 GiB 节点上增加组件与运行复杂度。
 - 安全：kubelet 与 kube-state-metrics 端口只走 S1–S3 内网；kubelet 自签名证书在本学习环境使用 `insecure_skip_verify`，生产环境必须换成正确 CA 和主机名校验。
 - 影响与风险：kubelet 指标比 node-exporter 更重，增加 Prometheus 存储与内存消耗；kube-state-metrics 依赖 API Server 可用；三台节点间安全组需放行内网 `10250/tcp`。
 - 复核条件：出现 Prometheus 内存压力、kubelet 指标量过大、节点扩大到多控制面，或需要按租户隔离采集权限时，重新评估采集范围、采样间隔与组件形态。
+
+## 2026-12-13：AIOPS-010 分阶段实施，授权与 TLS 参数先复核
+
+- 背景：`AIOPS-010` 已完成前置检查和 Prometheus 配置备份，集群采集组件尚未部署。原交接草案中的 kubelet RBAC 与 TLS 参数是在未完成独立复核的情况下起草，不能视为已批准的生产配置。
+- 采用：下一会话按“复核当前兼容性与现场条件 → 单独部署 kube-state-metrics → 单独接入并验证抓取 → 复核 kubelet 认证/TLS → 单独实施 kubelet/cAdvisor → 完整验收”的顺序推进。每阶段保留回滚点，并确认原有 node-exporter 与 Prometheus 主机采集继续可用。
+- 安全边界：不把 `monitoring/default` 的宽泛 `nodes/proxy`、`services/proxy` 权限和 `insecure_skip_verify: true` 直接应用到服务器。优先为 Prometheus 使用专用 ServiceAccount 和最小 RBAC，并优先使用可信 CA、证书 SAN 与主机名校验；如学习环境必须例外，须记录原因、影响与回退条件并获得用户确认。
+- 兼容性边界：`kube-state-metrics v2.14.0` 只是草案标签，尚未证明适用于 Kubernetes `1.36.7`；实施前必须依据当前官方发布与兼容信息选择镜像，不从旧清单自动沿用。
+- 影响与风险：分阶段会增加若干轮验证，但能区分“对象指标未部署”“RBAC 不足”“TLS 不匹配”“端口未放行”等问题，避免一次修改 Prometheus、kubelet 权限和三台节点网络后难以回滚。
+- 复核条件：kube-state-metrics 与 kubelet/cAdvisor 均通过验收后，可将 `AIOPS-010` 的实施方案固化为已完成决策；若后续引入多控制面、按租户隔离或更强认证要求，再次评审权限和采集形态。
