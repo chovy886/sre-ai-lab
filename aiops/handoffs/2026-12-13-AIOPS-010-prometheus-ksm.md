@@ -1,7 +1,7 @@
 # 2026-12-13 AIOPS-010：将 kube-state-metrics 接入 Prometheus
 
 - 项目与 Owner：[AIOps](../PROJECT.md)、[AIOPS-010](../TASKS.md)，Agent2。
-- 当前状态：2026-12-14 阶段 4 已通过目标健康与主机采集回归检查。候选配置保留原有两个任务、只追加 `kube-state-metrics`，`promtool check config` 通过。ConfigMap 已更新，`/-/reload` 完成且 Prometheus 未重建。新增目标 `up=1`；三台 node-exporter 和 Prometheus 自抓也全部 `up`、`lastError` 为空；Prometheus 为 `Running`、`ready=true`、`restartCount=0`；`count(kube_node_info)=3`。Pod、Deployment 与容器重启指标查询待补齐后才能标记阶段 4 `DONE`。父任务保持 `IN_PROGRESS`。
+- 当前状态：2026-12-14 阶段 4 已验收为 `DONE`。候选配置保留原有两个任务、只追加 `kube-state-metrics`，`promtool check config` 通过；ConfigMap 已更新，`/-/reload` 完成且 Prometheus 未重建。新增目标 `up=1`；三台 node-exporter 和 Prometheus 自抓全部 `up`、`lastError` 为空；Prometheus 为 `Running`、`ready=true`、`restartCount=0`。用户回传对象查询均 `status=success`：`count(kube_node_info)=3`、`count(kube_pod_info)=18`、`count(kube_deployment_spec_replicas)=4`、`count(kube_pod_container_status_restarts_total)=18`，`up{job="node-exporter"}` 三系列均为 `1`。父任务保持 `IN_PROGRESS`，下一步为 kubelet/cAdvisor。
 - 前置：阶段 3 已通过。kube-state-metrics `v2.20.0` 在 node3 为 `1/1 Running`，Endpoints 为 `10.244.1.7:8080`，直接指标已返回 3 个节点、18 个 Pod、4 个 Deployment 和 18 个容器重启系列。
 
 ## 1. 实施目标
