@@ -1,6 +1,6 @@
 # 全局状态
 
-记录日期 2026-12-13。AIOps 的主机层监控与 Grafana 展示已完成；kube-state-metrics 独立部署已验收，用户决定暂缓接入 Prometheus。
+记录日期 2026-12-14。AIOps 的主机层监控与 Grafana 展示已完成；kube-state-metrics 已接入 Prometheus，新增及原有目标均健康，阶段 4 正在补齐对象指标查询。
 
 | 项目 | 当前任务 | Owner | 状态 |
 | --- | --- | --- | --- |
@@ -18,5 +18,5 @@
 - `AIOPS-007` 已验收：2026-12-08 用户执行部署（Grafana 单副本落在 node3、admin 密码由用户指定并入 Secret 不入库、ConfigMap 声明式注册 Prometheus 数据源），并确认经 Grafana 数据源代理查询 `up` 返回 `HTTP 200`、四系列均为 `1`。期间处置跨节点 Pod 网络故障：代理查询返回 `502`，Agent4 诊断为 S1–S3 云安全组未放行节点间 `8472/udp`（Flannel VXLAN 封装包被丢），见[AIOPS-ISSUE-007](aiops/ISSUES.md)与[诊断历史](aiops/diagnostics/history/README.md)。结案依据用户确认，脱敏原始输出未归档；主机层面板留作下一阶段。方案见[展示交接](aiops/handoffs/2026-12-07-AIOPS-007.md)。
 - `AIOPS-008` 已验收：2026-12-10 用户通过 SSH 隧道在浏览器访问 Grafana，确认「AIOps 主机概览」的 CPU、内存、磁盘、网络与负载五个面板均显示数据。主机层监控形成 Node Exporter → Prometheus → Grafana 的可视化闭环，`PROJECT.md` 第 1 层验收完成。验收依据用户现场确认，脱敏原始输出未归档。方案见[面板交接](aiops/handoffs/2026-12-08-AIOPS-008.md)。
 - `AIOPS-009` 已验收：2026-12-10 用户在 Grafana 中另建可编辑仪表盘，按指导完成三个自写 PromQL 面板并确认图形正常显示；独立练习盘与只读的「AIOps 主机概览」并存。验收依据用户确认，手工盘 JSON 未导出归档。
-- `AIOPS-010` 进行中：集群层指标采集。阶段 3 已通过：kube-state-metrics `v2.20.0` 的 Pod `1/1 Running`、位于 node3、Endpoints 为 `10.244.1.7:8080`，镜像与 telemetry build info 一致，日志无错误；最小 RBAC 和直接对象指标验证通过。用户于 2026-12-13 决定暂不执行阶段 4，因此 Prometheus 配置未修改、未重启，kube-state-metrics 尚未经 Prometheus 抓取。阶段 4 方案已留存，待用户以后决定；kubelet/cAdvisor 与整体验收未完成。见[kube-state-metrics 交接](aiops/handoffs/2026-12-13-AIOPS-010-kube-state-metrics.md)、[HANDOFF](HANDOFF.md)和[原集群指标方案](aiops/handoffs/2026-12-10-AIOPS-010.md)。
+- `AIOPS-010` 进行中：集群层指标采集。2026-12-14 新增 `kube-state-metrics` 任务，`promtool`、ConfigMap patch 和 `/-/reload` 均完成；`up{job="kube-state-metrics"}=1`，三台 `node-exporter` 与 Prometheus 自抓全部 `up`、`lastError` 为空，Prometheus 未重启且 `restartCount=0`。`count(kube_node_info)=3`；Pod、Deployment 与重启指标查询待补后再标记阶段 4 `DONE`。见[Prometheus 接入交接](aiops/handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)和[HANDOFF](HANDOFF.md)。
 - 同步：2026-12-05 另一台电脑已提交并推送进展（`8cd15c1`）。2026-12-06 本机经用户授权 `git fetch`、`git pull --ff-only` 对齐，并推送 `90455bf`、`2142ec4`。2026-12-07 推送 `6140908`、`fad766b`、`eb663c5`、`86124aa`；期间 SSH 22 与 `ssh.github.com:443` 多次被连接重置（间歇性链路问题），重试后成功。2026-12-08 推送 `e1c2f91`（AIOPS-007 结案）、`05ef14a`（AIOPS-008 登记）、`7272d2f`（AIOPS-009 登记与两阶段计划）。2026-12-10 按用户验收更新 AIOPS-008 与 AIOPS-009 为 `DONE`，启动 AIOPS-010。2026-12-13 完成 kube-state-metrics 阶段 3 验收，按用户决定暂缓 Prometheus 接入并更新仓库。

@@ -97,3 +97,17 @@
 - 决定：保持现有 Prometheus ConfigMap 和 Deployment 不变，不重启 Prometheus；保留[Prometheus 接入方案](../handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)供以后恢复。
 - 影响：kube-state-metrics 目前只在容器内暴露对象指标，尚未进入 Prometheus 的抓取目标、TSDB 或 Grafana 查询链路。`AIOPS-010` 保持 `IN_PROGRESS`，阶段 4、kubelet/cAdvisor 和完整验收均未完成。
 - 复核条件：用户决定恢复 `AIOPS-010` 时，先重新检查节点、工作负载、Endpoints、Prometheus 配置和目标健康，再按方案执行；不能把当前方案视为已部署。
+
+## 2026-12-14：恢复阶段 4，先重新取证再变更
+
+- 背景：阶段 3 已验收，用户曾在 2026-12-13 暂缓 Prometheus 接入，并于 2026-12-14 明确要求继续阶段 4。
+- 决定：恢复阶段 4，但先重新检查节点、kube-state-metrics、Prometheus、Endpoints 和当前 ConfigMap，保存修改前完整快照；旧快照不能替代当前状态证据。
+- 边界：阶段 4 只增加 kube-state-metrics 的 Service DNS 抓取任务，不处理 kubelet/cAdvisor、不扩权、不使用 TLS 跳过校验。
+- 验收：必须提供双视角证据，即快速字段摘要与完整 YAML/目标详情；确认新增目标 `health=up`，原 node-exporter 与 Prometheus 自抓不回归。配置变更后才能进入阶段 5。
+
+## 2026-12-14：阶段 4 采用 ConfigMap 补丁与生命周期热加载
+
+- 背景：候选配置通过差异核对和 Prometheus 容器内 `promtool check config`；Deployment 确认 `--config.file=/etc/prometheus/prometheus.yml`，配置卷来自 `prometheus-config` ConfigMap，容器参数已启用 `--web.enable-lifecycle`。
+- 采用：先保存修改前完整 ConfigMap 快照，再用只修改 `data.prometheus.yml` 的补丁更新配置；随后通过本机转发的 `POST /-/reload` 让运行中的 Prometheus 重新加载。相比滚动重启，热加载可减少短暂中断，且满足当前 Deployment 已启用生命周期接口的前提。
+- 影响：配置无需重建 Pod；Prometheus 新增 `kube-state-metrics` 目标且 `up=1`，Prometheus Pod 保持 `Running`、`ready=true`、`restartCount=0`。三个 node-exporter 与 Prometheus 自抓目标也全部 `up`、`lastError` 为空；`count(kube_node_info)=3`。Pod、Deployment 和容器重启指标查询仍待补齐。
+- 复核条件：所有新增对象指标查询通过后，阶段 4 才能标记完成；若热加载失败或目标异常，回滚使用修改前完整 ConfigMap 快照。

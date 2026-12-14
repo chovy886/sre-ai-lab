@@ -1,7 +1,7 @@
 # 2026-12-13 AIOPS-010：将 kube-state-metrics 接入 Prometheus
 
 - 项目与 Owner：[AIOps](../PROJECT.md)、[AIOPS-010](../TASKS.md)，Agent2。
-- 当前状态：阶段 4 方案已准备但经用户决定暂缓，未执行；父任务保持 `IN_PROGRESS`。本文件仅保留方案，不能视为部署或验收记录。
+- 当前状态：2026-12-14 阶段 4 已通过目标健康与主机采集回归检查。候选配置保留原有两个任务、只追加 `kube-state-metrics`，`promtool check config` 通过。ConfigMap 已更新，`/-/reload` 完成且 Prometheus 未重建。新增目标 `up=1`；三台 node-exporter 和 Prometheus 自抓也全部 `up`、`lastError` 为空；Prometheus 为 `Running`、`ready=true`、`restartCount=0`；`count(kube_node_info)=3`。Pod、Deployment 与容器重启指标查询待补齐后才能标记阶段 4 `DONE`。父任务保持 `IN_PROGRESS`。
 - 前置：阶段 3 已通过。kube-state-metrics `v2.20.0` 在 node3 为 `1/1 Running`，Endpoints 为 `10.244.1.7:8080`，直接指标已返回 3 个节点、18 个 Pod、4 个 Deployment 和 18 个容器重启系列。
 
 ## 1. 实施目标
@@ -18,6 +18,162 @@
 在 S1 / node1 执行，使用可管理 `monitoring` 命名空间的账户。所有访问限于集群内部，`9090` 只做本机端口转发，不开放公网。
 
 ## 3. 前置检查
+
+以下基线检查按“双视角”组织：先快速查看关键状态，再查看完整对象；变更前必须全部通过。
+
+### 3.1 节点、工作负载与 Endpoints 快速判据
+
+```bash
+kubectl get nodes -o custom-columns='NODE:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,VERSION:.status.nodeInfo.kubeletVersion'
+
+kubectl -n monitoring get pod \
+  -l app.kubernetes.io/name=kube-state-metrics \
+  -o custom-columns='NAME:.metadata.name,READY:.status.containerStatuses[0].ready,RESTARTS:.status.containerStatuses[0].restartCount,PHASE:.status.phase,NODE:.spec.nodeName'
+
+kubectl -n monitoring get deploy prometheus \
+  -o custom-columns='NAME:.metadata.name,DESIRED:.spec.replicas,READY:.status.readyReplicas,AVAILABLE:.status.availableReplicas'
+
+kubectl -n monitoring get endpoints kube-state-metrics \
+  -o wide
+```
+
+判读要求：
+
+- 三节点 `READY=True`；
+- kube-state-metrics 的 `READY=true`、`PHASE=Running`，重启次数不应持续增加；
+- Prometheus 的 `DESIRED`、`READY`、`AVAILABLE` 应为 `1`；
+- Endpoints 必须指向当前 Pod IP 的 `8080/tcp`。
+
+### 3.2 完整对象与事件
+
+先获取资源名称，再查看完整 YAML 与 Describe：
+
+```bash
+ksm_pod="$(kubectl -n monitoring get pod \
+  -l app.kubernetes.io/name=kube-state-metrics \
+  -o jsonpath='{.items[0].metadata.name}')"
+
+prom_pod="$(kubectl -n monitoring get pod \
+  -l app=prometheus -o jsonpath='{.items[0].metadata.name}')"
+
+printf 'ksm_pod=%s\nprom_pod=%s\n' "$ksm_pod" "$prom_pod"
+
+kubectl -n monitoring get pod "$ksm_pod" -o yaml \
+  > /tmp/kube-state-metrics-pod.before-stage4.yaml
+kubectl -n monitoring describe pod "$ksm_pod" \
+  > /tmp/kube-state-metrics-pod.before-stage4.describe.txt
+
+kubectl -n monitoring get pod "$prom_pod" -o yaml \
+  > /tmp/prometheus-pod.before-stage4.yaml
+kubectl -n monitoring describe pod "$prom_pod" \
+  > /tmp/prometheus-pod.before-stage4.describe.txt
+```
+
+查看完整文件时，重点自行核对：
+
+- `metadata.namespace` 与对象名称是否符合预期；
+- `spec.nodeName` 是否为 node3，`spec.serviceAccountName` 是否分别为 kube-state-metrics 和 default；
+- `status.phase` 为 `Running`，`status.conditions` 中 `Ready=True`；
+- `status.containerStatuses[0].ready=true`，`restartCount` 是否稳定；
+- image/imageID、资源限制、端口和挂载是否与已部署清单一致；
+- `describe` 的 Events 是否有重复 OOMKilled、Unhealthy、FailedMount、ImagePullBackOff 等事件。
+
+完整 YAML 用来观察结构和实际运行字段，但配置语法仍需 `promtool` 校验。
+
+### 3.3 当前 Prometheus 配置的快速观察
+
+```bash
+configmap_uid="$(kubectl -n monitoring get configmap prometheus-config -o jsonpath='{.metadata.uid}')"
+job_names="$(kubectl -n monitoring get configmap prometheus-config \
+  -o jsonpath='{.data.prometheus\.yml}' \
+  | awk '/^[[:space:]]*-[[:space:]]*job_name:/ {print $2}' \
+  | paste -sd, -)"
+
+printf 'configmap_uid=%s\njob_names=%s\n' "$configmap_uid" "$job_names"
+
+kubectl -n monitoring get configmap prometheus-config \
+  -o jsonpath='{.data.prometheus\.yml}'; echo
+```
+
+判读要求：
+
+- `job_names` 必须至少包含现有抓取任务；阶段 4 前不应包含 `kube-state-metrics`；
+- `configmap_uid` 用于确认后续补丁是否作用于同一 ConfigMap；
+- 如果已经出现 `kube-state-metrics`，停止并回传现状，不重复追加。
+
+### 3.4 现有抓取目标的快速基线
+
+在终端 A 保持端口转发：
+
+```bash
+kubectl -n monitoring port-forward \
+  --address 127.0.0.1 \
+  svc/prometheus 9091:9090
+```
+
+在终端 B 执行：
+
+```bash
+curl -fsS http://127.0.0.1:9091/-/healthy; echo
+
+curl -fsS http://127.0.0.1:9091/api/v1/targets \
+  > /tmp/prometheus-targets.before-stage4.json
+
+python3 - <<'PY'
+import json
+
+data = json.load(open("/tmp/prometheus-targets.before-stage4.json"))
+for target in sorted(
+    data["data"]["activeTargets"], key=lambda item: item["labels"]["job"]
+):
+    print(
+        target["labels"]["job"],
+        target["scrapeUrl"],
+        target["health"],
+        repr(target["lastError"]),
+    )
+PY
+
+curl -fsSG http://127.0.0.1:9091/api/v1/query \
+  --data-urlencode 'query=up{job="node-exporter"}'
+```
+
+判读要求：
+
+- `/-/healthy` 返回 `Prometheus Server is Healthy.`；
+- `node-exporter` 三目标为 `health=up` 且 `lastError` 为空；
+- `prometheus` 自抓目标为 `health=up`；
+- `up{job="node-exporter"}` 返回三系列且值均为 `1`；
+- 此时不应出现 `kube-state-metrics` 目标。
+
+### 3.5 完整配置与目标详情
+
+完整保存原始对象与目标详情，供本人逐项观察：
+
+```bash
+kubectl -n monitoring get configmap prometheus-config -o yaml \
+  > /tmp/prometheus-config.before-stage4.yaml
+
+kubectl -n monitoring get deploy prometheus -o yaml \
+  > /tmp/prometheus-deployment.before-stage4.yaml
+
+kubectl -n monitoring get svc prometheus -o yaml \
+  > /tmp/prometheus-service.before-stage4.yaml
+
+python3 -m json.tool \
+  /tmp/prometheus-targets.before-stage4.json \
+  > /tmp/prometheus-targets.before-stage4.pretty.json
+```
+
+查看完整配置时，重点解释：
+
+- `data.prometheus.yml` 的缩进、`global` 与 `scrape_configs` 结构；
+- 已有 job 的 `static_configs`、目标地址和 labels；
+- Prometheus Deployment 的 ConfigMap 挂载路径 `/etc/prometheus` 与 `--config.file` 是否一致；
+- 目标 JSON 中 `labels.job`、`scrapeUrl`、`health`、`lastError`、`lastScrape` 的对应关系；
+- 为什么修改 ConfigMap 后需加载进程，以及回滚时应恢复 ConfigMap 而非历史数据。
+
+2026-12-14 用户确认阶段 4 基线正常，可以继续生成候选配置。用户已核对候选配置顶层结构和尾部、确认只有原两个任务，随后追加目标地址 `kube-state-metrics.monitoring.svc.cluster.local:8080`。`diff` 显示仅新增一个 `layer=cluster` 的 `kube-state-metrics` 任务；Prometheus Pod 内 `promtool check config` 返回 `SUCCESS`，容器临时文件已删除。
 
 ```bash
 set -eu
@@ -147,9 +303,9 @@ kubectl -n monitoring exec "$prom_pod" -- \
 
 如果 `kubectl cp`、`rm` 或 `promtool` 不可用，停止并回传完整错误，不跳过校验直接覆盖 ConfigMap。`rm -f` 只删除本次校验使用的容器临时文件，不涉及 Prometheus 数据目录或服务器文件。
 
-## 7. 更新 ConfigMap 并重启
+## 7. 更新 ConfigMap 并加载配置
 
-生成只修改 `data.prometheus.yml` 的合并补丁。这样不会重建 ConfigMap，也不会丢失原有标签或其他元数据：
+2026-12-14 执行前，先确认 Deployment 使用 `prometheus-config` ConfigMap、`--config.file=/etc/prometheus/prometheus.yml`，并已启用 `--web.enable-lifecycle`。生成只修改 `data.prometheus.yml` 的合并补丁。这样不会重建 ConfigMap，也不会丢失原有标签或其他元数据：
 
 ```bash
 python3 - <<'PY'
@@ -170,12 +326,15 @@ kubectl -n monitoring patch configmap prometheus-config \
   --type merge \
   --patch-file /root/aiops/prometheus-config.patch.json
 
-kubectl -n monitoring rollout restart deploy/prometheus
-kubectl -n monitoring rollout status deploy/prometheus --timeout=180s
-kubectl -n monitoring get pods -o wide
+prom_pod="$(kubectl -n monitoring get pod \
+  -l app=prometheus -o jsonpath='{.items[0].metadata.name}')"
+
+test -n "$prom_pod"
 ```
 
-这是阶段 4 的第一次实际配置变更。ConfigMap 改变不会自动让现有 Prometheus 进程加载，所以需要重启；重启不会删除指标数据，也不影响主机监控的已有 TSDB。
+这是阶段 4 的第一次实际配置变更。ConfigMap 改变不会立即让现有 Prometheus 进程加载。当前 Deployment 已启用 `--web.enable-lifecycle`，因此优先通过 `POST /-/reload` 热加载，避免 Pod 重启；确认卷内文件已同步后再触发。
+
+2026-12-14 实际执行补充：用户先生成 `prometheus-configmap.after-ksm.yaml`，核对其中已有新任务后 `patch` ConfigMap，确认 ConfigMap YAML 更新，再通过本机 `19090` 转发执行 `curl -fsS -X POST http://127.0.0.1:19090/-/reload`。
 
 ## 8. 验证
 
@@ -267,7 +426,7 @@ curl -fsSG http://127.0.0.1:9091/api/v1/query \
   --data-urlencode 'query=up{job="node-exporter"}'
 ```
 
-回滚只恢复 Prometheus 配置，不删除 kube-state-metrics Pod、Service 或 RBAC；本阶段无需删除这些对象。不得删除 `/root/aiops/prometheus-config.before-010.yml`。
+2026-12-14 的实际快照路径采用 `prometheus-configmap.before-ksm-<timestamp>.yaml`，不覆盖 `prometheus-config.before-010.yml`。回滚只恢复 Prometheus 配置，不删除 kube-state-metrics Pod、Service 或 RBAC；本阶段无需删除这些对象。不得删除 `/root/aiops/prometheus-config.before-010.yml`。
 
 ## 11. 待回传的脱敏证据
 
@@ -283,4 +442,12 @@ curl -fsSG http://127.0.0.1:9091/api/v1/query \
 
 Prometheus 的 `scrape_configs` 是目标定义的列表。阶段 4 只增加 `kube-state-metrics` 一项，抓取地址使用 `monitoring` 命名空间内的 **Service DNS**，而不是阶段 3 查到的 Pod IP。Pod IP 会随重建变化，Service 名称则保持稳定。
 
-Prometheus 不监视 ConfigMap 并自动热加载；当前 Deployment 没有启用配置热加载，所以更新 ConfigMap 后必须滚动重启。重启保留 `/var/lib/prometheus` 里的历史数据。kube-state-metrics 端无需 RBAC 改动，因为 Prometheus 只读其 `/metrics`，实际对象读取由 kube-state-metrics 自己的专用身份完成。
+Prometheus 不监视 ConfigMap 并自动加载；当前 Deployment 启用了 `--web.enable-lifecycle`，因此在确认 ConfigMap 已同步到容器卷后可通过 `/-/reload` 热加载。数据保留在 `/var/lib/prometheus`，热加载和滚动重启都不应删除历史指标。kube-state-metrics 端无需 RBAC 改动，因为 Prometheus 只读其 `/metrics`，实际对象读取由 kube-state-metrics 自己的专用身份完成。
+
+## 13. 2026-12-14 当前执行进度
+
+- 候选配置：已保留 `node-exporter` 与 `prometheus`，只追加 `kube-state-metrics`；diff、`promtool` 校验和临时文件删除均通过。
+- ConfigMap：用户已保存带时间戳的修改前完整快照，生成只含新 `prometheus.yml` 的补丁并 `patch`。
+- 加载：已通过 `127.0.0.1:19090` 转发触发 `POST /-/reload`。
+- 已确认证据：`up{job="kube-state-metrics"}=1`；目标列表共五项且全部 `health=up`，`lastError` 均为空；node-exporter 三系列全部为 `1`；Prometheus Pod 为 `Running`、`ready=true`、`restartCount=0`；`count(kube_node_info)=3`。
+- 缺失证据：`count(kube_pod_info)`、`count(kube_deployment_spec_replicas)`、`count(kube_pod_container_status_restarts_total)` 的 Prometheus 查询结果。
