@@ -111,3 +111,11 @@
 - 采用：先保存修改前完整 ConfigMap 快照，再用只修改 `data.prometheus.yml` 的补丁更新配置；随后通过本机转发的 `POST /-/reload` 让运行中的 Prometheus 重新加载。相比滚动重启，热加载可减少短暂中断，且满足当前 Deployment 已启用生命周期接口的前提。
 - 影响：配置无需重建 Pod；Prometheus 新增 `kube-state-metrics` 目标且 `up=1`，Prometheus Pod 保持 `Running`、`ready=true`、`restartCount=0`。三个 node-exporter 与 Prometheus 自抓目标也全部 `up`、`lastError` 为空；`count(kube_node_info)=3`。Pod、Deployment 和容器重启指标查询仍待补齐。
 - 复核条件：所有新增对象指标查询通过后，阶段 4 才能标记完成；若热加载失败或目标异常，回滚使用修改前完整 ConfigMap 快照。
+
+## 2026-12-15：kubelet 使用 serverTLSBootstrap 与人工审批服务端 CSR
+
+- 背景：三台 kubelet 原有服务端证书由各节点自签 CA 签发，SAN 仅含主机名，不含节点内网 IP；Prometheus 使用集群 CA 通过 `https://<节点IP>:10250` 校验失败，而把自签名 CA 复制进 Prometheus 或关闭证书校验都会扩大信任范围。
+- 采用：逐台开启 `serverTLSBootstrap: true`，让 kubelet 通过 `kubernetes.io/kubelet-serving` CSR 获取集群 CA 签发的服务端证书。每次变更前备份 kubelet 配置，重启后先检查 requestor、signer、SAN 和用途，再由人工批准；依次处理 node2、node3，node1 留在最后。
+- 验证：node2、node3 新证书 issuer 为 `CN=kubernetes`，SAN 分别包含 `10.0.0.3`、`10.0.0.4`；node3 使用集群 CA 访问两台 `10250` 返回 `HTTP 401`，`openssl s_client` 返回 `Verify return code: 0 (ok)`。`HTTP 401` 表示 TLS 与证书校验通过，但请求尚未携带 kubelet 认可的 ServiceAccount Token。
+- 影响：Prometheus 可以继续使用 Pod 内已有的集群 CA，不需要 `insecure_skip_verify`、额外自签 CA 或 `nodes/proxy` 权限。证书有效期约一年，后续轮换需要再次处理 serving CSR；当前没有自动审批控制器。
+- 复核条件：node1 完成后，把 `serverTLSBootstrap: true` 同步到 `kube-system/kubelet-config` 模板，供新节点加入和升级使用；证书轮换或自动审批需求出现时，重新评估审批机制。
