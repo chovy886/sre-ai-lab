@@ -116,6 +116,7 @@
 
 - 背景：三台 kubelet 原有服务端证书由各节点自签 CA 签发，SAN 仅含主机名，不含节点内网 IP；Prometheus 使用集群 CA 通过 `https://<节点IP>:10250` 校验失败，而把自签名 CA 复制进 Prometheus 或关闭证书校验都会扩大信任范围。
 - 采用：逐台开启 `serverTLSBootstrap: true`，让 kubelet 通过 `kubernetes.io/kubelet-serving` CSR 获取集群 CA 签发的服务端证书。每次变更前备份 kubelet 配置，重启后先检查 requestor、signer、SAN 和用途，再由人工批准；依次处理 node2、node3，node1 留在最后。
-- 验证：node2、node3 新证书 issuer 为 `CN=kubernetes`，SAN 分别包含 `10.0.0.3`、`10.0.0.4`；node3 使用集群 CA 访问两台 `10250` 返回 `HTTP 401`，`openssl s_client` 返回 `Verify return code: 0 (ok)`。`HTTP 401` 表示 TLS 与证书校验通过，但请求尚未携带 kubelet 认可的 ServiceAccount Token。
+- 验证：node1、node2、node3 新证书 issuer 均为 `CN=kubernetes`，SAN 分别包含 `10.0.4.8`、`10.0.0.3`、`10.0.0.4`；node3 使用集群 CA 访问三台 `10250` 返回 `HTTP 401`，`openssl s_client` 返回 `Verify return code: 0 (ok)`。`HTTP 401` 表示 TLS 与证书校验通过，但请求尚未携带 kubelet 认可的 ServiceAccount Token。
 - 影响：Prometheus 可以继续使用 Pod 内已有的集群 CA，不需要 `insecure_skip_verify`、额外自签 CA 或 `nodes/proxy` 权限。证书有效期约一年，后续轮换需要再次处理 serving CSR；当前没有自动审批控制器。
-- 复核条件：node1 完成后，把 `serverTLSBootstrap: true` 同步到 `kube-system/kubelet-config` 模板，供新节点加入和升级使用；证书轮换或自动审批需求出现时，重新评估审批机制。
+- 模板：三台通过后，把 `serverTLSBootstrap: true` 写入 `kube-system/kubelet-config` ConfigMap，供以后 `kubeadm join` 或升级生成 kubelet 配置时使用；它不会反向覆盖当前节点已生效的配置。
+- 复核条件：证书轮换或自动审批需求出现时，重新评估审批机制。

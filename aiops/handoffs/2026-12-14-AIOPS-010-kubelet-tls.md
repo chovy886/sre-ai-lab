@@ -1,7 +1,7 @@
 # 2026-12-14 AIOPS-010：kubelet 认证、授权与 TLS 只读复核
 
 - 项目与 Owner：[AIOps](../PROJECT.md)、[AIOPS-010](../TASKS.md)，Agent2。
-- 当前状态：阶段 5A 已部分实施。node2、node3 已开启 `serverTLSBootstrap`，经人工审批 `kubernetes.io/kubelet-serving` CSR 后使用集群 CA 签发的新服务端证书；两台均已通过集群 CA 的 TLS 校验。node1 仍使用节点自签证书，尚未处理。`AIOPS-010` 保持 `IN_PROGRESS`。
+- 当前状态：阶段 5A 已完成。node1、node2、node3 均已开启 `serverTLSBootstrap`，经人工审批 `kubernetes.io/kubelet-serving` CSR 后使用集群 CA 签发的新服务端证书，并通过集群 CA 的 TLS 校验。`kube-system/kubelet-config` ConfigMap 模板已加入 `serverTLSBootstrap: true`。阶段 5B 只读基线已完成，Prometheus 仍使用 `monitoring/default`，尚未创建专用 ServiceAccount、最小 RBAC 或 kubelet/cAdvisor 抓取任务。`AIOPS-010` 保持 `IN_PROGRESS`。
 - 操作方式：全部命令由用户在三台节点手动执行并回传脱敏输出；Agent 未 SSH、未远程执行。
 
 ## 1. 本轮目标与边界
@@ -131,20 +131,58 @@ node2 的 5A 服务端证书改造通过。初始修改前未在 S1 保存独立
 
 node3 的 5A 服务端证书改造通过，现有监控工作负载未因 kubelet 重启发生重建或重启。
 
-后续还需要处理 node1、单独实施 Prometheus 专用 ServiceAccount、最小 RBAC 和 `/metrics`、`/metrics/cadvisor` 两个抓取任务，并做完整验收。
+## 5.3 node1 执行与验证结果
+
+2026-12-15 在 node1 完成：
+
+1. 保存变更前后全量 Pod YAML：
+   - `/root/aiops/all-pods.before-node1-kubelet-tls.yaml`
+   - `/root/aiops/all-pods.after-node1-kubelet-tls.yaml`
+2. 保存 `/etc/kubernetes/manifests/*.yaml` 的哈希快照：
+   - `/root/aiops/static-manifests.before-node1-kubelet-tls.sha256`
+3. 备份 `/var/lib/kubelet/config.yaml` 到 `/root/aiops/kubelet-config.before-server-tls.node1.yaml`；
+4. 只追加顶层 `serverTLSBootstrap: true`，`diff` 确认没有其他配置变化；
+5. 重启 kubelet，确认 node1 恢复 `Ready`，控制面 Pod 仍为 `Running`，`readyz check passed`，静态 Pod 清单哈希校验全部 `OK`；
+6. 检查 `csr-cwkzd`：`REQUESTOR=system:node:node1`、`SIGNERNAME=kubernetes.io/kubelet-serving`，证书请求 subject 为 `O=system:nodes, CN=system:node:node1`，SAN 为 `DNS:node1, IP Address:10.0.4.8`；
+7. 人工批准 CSR，状态为 `Approved,Issued`；
+8. 新证书 `/var/lib/kubelet/pki/kubelet-server-current.pem` 的 subject 为 `O=system:nodes, CN=system:node:node1`，issuer 为 `CN=kubernetes`，SAN 含 `DNS:node1` 与 `IP Address:10.0.4.8`；
+9. 从 node3 使用集群 CA 访问 `https://10.0.4.8:10250/metrics` 返回 `HTTP 401`，无 TLS 证书错误；`openssl s_client` 显示 `Verification: OK`、`Verify return code: 0 (ok)`。
+
+node1 的 5A 服务端证书改造通过，控制面与现有工作负载未因 kubelet 重启受影响。
+
+## 5.4 kubelet-config ConfigMap 模板更新
+
+2026-12-15 在三台节点验证通过后完成：
+
+1. 备份完整 ConfigMap 到 `/root/aiops/kubelet-config.before-server-tls.configmap.yaml`；
+2. 提取 `data.kubelet` 模板到 `/root/aiops/kubelet-config.template.before-server-tls.yaml`；
+3. 在候选模板的顶层追加 `serverTLSBootstrap: true`，`diff` 确认只增加这一行；
+4. 通过 merge patch 更新 `kube-system/kubelet-config` ConfigMap；
+5. 确认 `data.kubelet` 中的 `serverTLSBootstrap: true` 位于顶层，且 ConfigMap 内容与候选模板一致；三台节点仍为 `Ready`，`readyz check passed`。
+
+该 ConfigMap 是 kubeadm 的 KubeletConfiguration 模板，供以后新节点加入或升级时生成 kubelet 配置；它不会自动覆盖当前三台节点已经生效的配置。后续新节点仍需要处理 `kubernetes.io/kubelet-serving` CSR。
+
+2026-12-15 阶段 5B 只读基线：
+
+- Prometheus Deployment 的 `spec.template.spec.serviceAccountName` 未设置，当前使用 `monitoring/default`；
+- `monitoring` 命名空间仅有 `default` 与 `kube-state-metrics` 两个 ServiceAccount；
+- `prometheus-config` ConfigMap 中只有 `node-exporter`、`prometheus`、`kube-state-metrics` 三个抓取任务；
+- 尚无项目自定义的 Prometheus ServiceAccount、kubelet 读取 ClusterRole 或 ClusterRoleBinding；
+- 5B-1 将先创建 `monitoring/prometheus` ServiceAccount、仅允许 `get nodes/metrics` 的 ClusterRole 及绑定，并把 Prometheus Deployment 切换到专用身份；kubelet 与 cAdvisor 抓取任务留到 5B-2 另行变更。
+
+后续还需要实施 Prometheus 专用 ServiceAccount、最小 RBAC 和 `/metrics`、`/metrics/cadvisor` 两个抓取任务，并做完整验收。
 
 ## 6. 待确认与风险
 
 - 2026-12-15 前置检查确认 `kube-controller-manager` 满足 CSR 签发条件，node2、node3 的 CSR 均已成功签发。
-- node2、node3 重启 kubelet 后节点恢复 `Ready`，现有工作负载保持运行；node1 仍需按同样方式逐台验证。
+- node1、node2、node3 重启 kubelet 后节点均恢复 `Ready`，现有工作负载保持运行；三台服务端证书均已完成切换。
 - kubelet 服务端证书默认有效期约一年，证书轮换需要再次审批 CSR；当前未规划自动审批控制器。
 - 未安装 firewalld 不代表云安全组已放行；`10250` 当前连通，但后续如调整安全组需重新验证。
 - 不采用 `insecure_skip_verify: true`；如确需例外，必须记录原因、影响与回退条件并获得用户确认。
 
 ## 7. 下一步
 
-1. 5A 前置检查和 node2、node3 的证书改造已完成；
-2. 处理 node1：先保存变更前后状态，再备份配置、只追加 `serverTLSBootstrap: true`、重启并审批 node1 的 serving CSR；
-3. 三台通过后，将 `serverTLSBootstrap: true` 写入 `kube-system/kubelet-config` 模板，供新节点加入和升级使用；
-4. 三台 TLS 通过后，创建 Prometheus 专用 ServiceAccount 与最小 kubelet 读取 RBAC；
-5. 追加 `/metrics` 与 `/metrics/cadvisor` 抓取任务，完成阶段 6 完整验收后才可标记 `AIOPS-010` 为 `DONE`。
+1. 5A 已完成：三台节点证书均通过集群 CA 校验，`kubelet-config` 模板也已同步 `serverTLSBootstrap: true`；
+2. 已完成 5B 只读基线：Prometheus 当前使用 `monitoring/default`，尚无专用 ServiceAccount 与 kubelet 读取 RBAC；
+3. 下一步执行 5B-1：创建 `monitoring/prometheus` ServiceAccount、最小 `nodes/metrics` ClusterRole 和绑定，切换 Prometheus Deployment 身份并验证原有采集不回归；
+4. 5B-1 通过后执行 5B-2：追加 `/metrics` 与 `/metrics/cadvisor` 抓取任务并完成阶段 6 验收。
