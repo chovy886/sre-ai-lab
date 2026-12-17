@@ -94,7 +94,7 @@
 ## 2026-12-13：暂缓 kube-state-metrics 接入 Prometheus
 
 - 背景：阶段 3 已完成，kube-state-metrics 运行、最小 RBAC、日志、版本和直接对象指标均验证通过。阶段 4 方案已准备，用户决定暂不执行。
-- 决定：保持现有 Prometheus ConfigMap 和 Deployment 不变，不重启 Prometheus；保留[Prometheus 接入方案](../handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)供以后恢复。
+- 决定：保持现有 Prometheus ConfigMap 和 Deployment 不变，不重启 Prometheus；保留[Prometheus 接入方案](handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)供以后恢复。
 - 影响：kube-state-metrics 目前只在容器内暴露对象指标，尚未进入 Prometheus 的抓取目标、TSDB 或 Grafana 查询链路。`AIOPS-010` 保持 `IN_PROGRESS`，阶段 4、kubelet/cAdvisor 和完整验收均未完成。
 - 复核条件：用户决定恢复 `AIOPS-010` 时，先重新检查节点、工作负载、Endpoints、Prometheus 配置和目标健康，再按方案执行；不能把当前方案视为已部署。
 
@@ -128,3 +128,9 @@
 - 验证：`kubectl auth can-i get nodes --subresource=metrics` 返回 `yes`；`nodes --subresource=proxy` 与 `services --subresource=proxy` 返回 `no`。Prometheus 追加 `kubelet`、`kubelet-cadvisor` 抓取任务后，11 个目标全部 `health=up`、`lastError` 为空，`container_memory_working_set_bytes` 与 `container_cpu_usage_seconds_total` 均返回 69 条。
 - 安全边界：不授予 `nodes/proxy`、`services/proxy` 或 `nodes` 全量读取权限；不设置 `insecure_skip_verify`。Prometheus 使用 Pod 内集群 CA 校验 kubelet 证书，RBAC 只控制对 kubelet 指标路径的访问。
 - 影响：Prometheus 不再依赖 `monitoring/default` 的隐式权限；后续若通过 API Server 代理排障，需另行评审 `nodes/proxy`，不得直接扩权。阶段 6 已确认 Grafana「AIOps 主机概览」五个面板正常，`AIOPS-010` 已结案为 `DONE`。
+
+## 业务载体采用完整的 Java 电商系统
+
+- 采用。用户熟悉 Java，指定用 Java 开发电商后端，并交付前端、后端、数据库和中间件。AIOps、CI/CD、ELK 共用这一套系统。早期单服务演示仍可作为分步验收方式。
+- 候选设计。首版按单商户 B2C 规划。Spring Boot 模块化单体、Vue 前端、MySQL、Redis 与 RabbitMQ 的分工及实施顺序见[电商建设方案](../docs/COMMERCE_PLAN.md)。
+- 复核。首轮核对本机依赖和商品数据模型。部署前实测资源余量，评审有状态组件的持久化及恢复。真实支付、物流外部接入作为独立需求评估。

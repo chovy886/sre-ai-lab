@@ -14,3 +14,5 @@
 按[Agent2 实施指导](.ai/ROLE_OPS.md)默认先讲原理，普通操作集中验收一次。用户手动执行，回传脱敏摘要。只对影响本次判断的变化补查。跨 Agent 接手按[交接模板](.ai/HANDOFF_TEMPLATE.md)确认 Owner。
 
 若用户选择学习集群面板，可以在 Grafana Explore 里从[按 Pod 看内存](docs/learning/09-kubelet-cadvisor.md)开始。扩展采集范围时再复核 S3 的内存和磁盘余量。
+
+电商后端已确定采用 Java。Agent1 从 `AIOPS-SHOP-001` 开始，本机验收运营上架与商城展示。Agent2 可独立用现有指标完成集群概览，业务上线后再接入 JVM 和交易指标。[电商建设方案](docs/COMMERCE_PLAN.md)

@@ -4,11 +4,12 @@
 
 | 项目 | 当前任务 | Owner | 状态 |
 | --- | --- | --- | --- |
-| AIOps | [AIOPS-010](aiops/TASKS.md) 集群层指标采集 | Agent2 | DONE |
+| AIOps | [AIOPS-SHOP-001](aiops/TASKS.md) Java 电商商品模块首轮贯通 | Agent1 | TODO |
 | CI/CD | [CICD-001](cicd/TASKS.md) 最小发布链路评审 | Agent3 | TODO |
 | ELK | [ELK-001](elk/TASKS.md) 日志链路与资源评审 | Agent3 | TODO |
 
 - `AIOPS-DOC-001` / Agent3 / `DONE`。已更新[实施指导](.ai/ROLE_OPS.md)、[当前交接](HANDOFF.md)和[实验笔记](docs/learning/README.md)，日常操作按目标集中验收。
+- 用户已选定完整 Java 电商作为业务载体，先在本机打通运营上架、MySQL 持久化与商城商品展示，再扩展到交易和中间件。[电商建设方案](docs/COMMERCE_PLAN.md)
 - `AIOPS-001` 环境基线盘点已完成：用户确认 S1–S3 同一 VPC且路由允许互通，S4 独立隔离且不接入其私网，并确认云服务配置和安全策略符合要求。云侧配置未做独立审计；详见[环境记录](docs/ENVIRONMENT_OVERVIEW.md)。当前无跨 Agent 交接。
 - 用户确认四机统一 OpenCloudOS 9；S1–S3 重装后基线已复核，节点标识唯一、私网六向复测通过。
 - `AIOPS-002` 已验收：S2 当前启用的软件源可见 `containerd 1.7.29` 和 `runc 1.3.3` 的 RPM，但无匹配的 `containerd.io`、`kubeadm`、`kubelet` 或 `kubectl`。后续安装见[基础软件安装记录](aiops/handoffs/2026-12-04-AIOPS-003.md)。

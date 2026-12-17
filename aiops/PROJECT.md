@@ -1,6 +1,6 @@
 # AIOps 智能运维平台
 
-首个建设项目。以 Docker、Kubernetes 和 Go 电商业务为基础，使用 Node Exporter、Prometheus、Grafana、Alertmanager、kube-state-metrics、kubelet/cAdvisor 或适用采集方案和 Python AI 分析程序。
+首个建设项目。以 Docker、Kubernetes 和 Java 电商系统为基础，使用 Node Exporter、Prometheus、Grafana、Alertmanager、kube-state-metrics、kubelet/cAdvisor 或适用采集方案和 Python AI 分析程序。[电商建设方案](../docs/COMMERCE_PLAN.md)
 
 1. 主机层覆盖 CPU、内存、磁盘、网络、负载，并用 Grafana 展示。
 2. 集群层覆盖 Node、Pod、Deployment、StatefulSet、容器 CPU/内存、资源使用率、重启与异常状态。

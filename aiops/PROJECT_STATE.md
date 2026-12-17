@@ -1,5 +1,6 @@
 # AIOps 智能运维平台 项目状态
 
+- 用户已选定 Java 电商作为业务载体。商城前台、运营后台、交易后端、数据库和中间件按阶段交付，首项开发 `AIOPS-SHOP-001` 待执行。[建设方案](../docs/COMMERCE_PLAN.md)
 - 2026-12-17，`AIOPS-DOC-001` / Agent3 / `DONE`。实施指导默认先解释原理，按风险集中验收。见[实验笔记](../docs/learning/README.md)和[当前交接](../HANDOFF.md)。
 - 部署前环境基线盘点已完成；`AIOPS-001` 由 Agent2 执行指导，状态为 `DONE`。
 - 2026-12-03 已在[环境清单](../docs/ENVIRONMENT_OVERVIEW.md)区分最初四机快照与 S1–S3 统一镜像后的实测。用户确认新基线节点标识唯一、私网六向复测通过。
