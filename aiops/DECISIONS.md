@@ -120,3 +120,11 @@
 - 影响：Prometheus 可以继续使用 Pod 内已有的集群 CA，不需要 `insecure_skip_verify`、额外自签 CA 或 `nodes/proxy` 权限。证书有效期约一年，后续轮换需要再次处理 serving CSR；当前没有自动审批控制器。
 - 模板：三台通过后，把 `serverTLSBootstrap: true` 写入 `kube-system/kubelet-config` ConfigMap，供以后 `kubeadm join` 或升级生成 kubelet 配置时使用；它不会反向覆盖当前节点已生效的配置。
 - 复核条件：证书轮换或自动审批需求出现时，重新评估审批机制。
+
+## 2026-12-17：Prometheus 使用专用身份与最小 kubelet 读取权限
+
+- 背景：阶段 5A 完成后，三台 kubelet 的 `10250` 已能用集群 CA 校验，但 Prometheus 仍使用 `monitoring/default`，尚未具备读取 kubelet 指标的专用身份和 RBAC。
+- 采用：新建 `monitoring/prometheus` ServiceAccount，并把 Prometheus Deployment 的 `serviceAccountName` 切换为该身份；创建 `aiops-prometheus-kubelet-reader` ClusterRole，只允许 core/v1 的 `nodes/metrics` 执行 `get`，并通过 ClusterRoleBinding 绑定到 `monitoring/prometheus`。
+- 验证：`kubectl auth can-i get nodes --subresource=metrics` 返回 `yes`；`nodes --subresource=proxy` 与 `services --subresource=proxy` 返回 `no`。Prometheus 追加 `kubelet`、`kubelet-cadvisor` 抓取任务后，11 个目标全部 `health=up`、`lastError` 为空，`container_memory_working_set_bytes` 与 `container_cpu_usage_seconds_total` 均返回 69 条。
+- 安全边界：不授予 `nodes/proxy`、`services/proxy` 或 `nodes` 全量读取权限；不设置 `insecure_skip_verify`。Prometheus 使用 Pod 内集群 CA 校验 kubelet 证书，RBAC 只控制对 kubelet 指标路径的访问。
+- 影响：Prometheus 不再依赖 `monitoring/default` 的隐式权限；后续若通过 API Server 代理排障，需另行评审 `nodes/proxy`，不得直接扩权。阶段 6 已确认 Grafana「AIOps 主机概览」五个面板正常，`AIOPS-010` 已结案为 `DONE`。

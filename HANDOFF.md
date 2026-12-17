@@ -1,10 +1,10 @@
 # SRE AI Lab 上下文交接
 
-- 交接日期：2026-12-16，Asia/Shanghai。
+- 交接日期：2026-12-17，Asia/Shanghai。
 - 当前 Agent：Agent2，SRE 实施指导。
 - 当前任务：`AIOPS-010`，集群层指标采集（kube-state-metrics + kubelet/cAdvisor）。
-- 任务状态：`IN_PROGRESS`。阶段 3、4 均已验收；阶段 5A 已完成。node1、node2、node3 均开启 `serverTLSBootstrap`，人工审批 `kubernetes.io/kubelet-serving` CSR 后使用集群 CA 签发的新证书，SAN 分别含 `10.0.4.8`、`10.0.0.3`、`10.0.0.4`；node3 用集群 CA 访问三台 `10250` 均为 `HTTP 401`，`openssl` 均为 `Verify return code: 0 (ok)`；`kube-system/kubelet-config` 模板已同步 `serverTLSBootstrap: true`。阶段 5B 只读基线完成：Prometheus 仍使用 `monitoring/default`，尚无专用 ServiceAccount、最小 RBAC 与 kubelet/cAdvisor 抓取任务。
-- 分支：`main`。2026-12-16 重新拉取后与 `origin/main` 同步于提交 `ebb08c0`。
+- 任务状态：`DONE`。阶段 3、4、5A、5B、6 全部通过。Prometheus 已使用专用 `monitoring/prometheus` ServiceAccount 与仅允许 `get nodes/metrics` 的 ClusterRole；11 个抓取目标全部 `health=up`、`lastError` 为空，kubelet/cAdvisor 指标已可查询；Grafana「AIOps 主机概览」五个面板回归正常。`AIOPS-010` 已结案。
+- 分支：`main`。2026-12-17 重新拉取后与 `origin/main` 同步于提交 `5442409`。
 - 操作方式：Agent 不 SSH、不远程执行。用户手工执行并回传脱敏结果；每次只推进一个可验证阶段。
 - 学习要求：环境健康检查须同时给快速判定输出与完整 YAML/配置观察视角，并解释关键字段正常值和检查原因；详见[Agent2 实施指导](.ai/ROLE_OPS.md#环境健康检查的双视角验证要求)。
 
@@ -16,7 +16,7 @@
 - kubelet `/metrics`：节点运行信息。
 - kubelet `/metrics/cadvisor`：容器 CPU、内存等资源指标。
 
-阶段 3、4 已验收。kube-state-metrics 经 Service DNS 被 Prometheus 抓取且目标健康，对象指标查询已返回节点、Pod、Deployment 与容器重启计数。阶段 5A 已为三台节点配置集群 CA 签发的 kubelet 服务端证书并通过 TLS 校验，并同步了 kubelet-config 模板，详见[kubelet TLS 复核交接](aiops/handoffs/2026-12-14-AIOPS-010-kubelet-tls.md)；阶段 5B 的专用 ServiceAccount、RBAC 与 kubelet/cAdvisor 抓取尚未实施。
+阶段 3、4、5A、5B、6 全部完成。kube-state-metrics 经 Service DNS 被 Prometheus 抓取；三台 kubelet 使用集群 CA 签发的服务端证书；Prometheus 使用专用 ServiceAccount 与最小 `nodes/metrics` 读取权限，`kubelet`、`kubelet-cadvisor`、`node-exporter`、`kube-state-metrics` 和自抓共 11 个目标全部健康；Grafana「AIOps 主机概览」五个面板正常。`AIOPS-010` 已结案，见[kubelet TLS 复核交接](aiops/handoffs/2026-12-14-AIOPS-010-kubelet-tls.md)。
 
 ## 2. 已完成工作与文件路径
 
@@ -30,7 +30,7 @@
 | kube-state-metrics 复核与清单 | 已完成并部署 | 选定 `v2.20.0`（client-go `v1.36`）；专用 ServiceAccount 仅授予 nodes、pods、deployments、statefulsets 的 list/watch。见[kube-state-metrics 交接](aiops/handoffs/2026-12-13-AIOPS-010-kube-state-metrics.md) |
 | kube-state-metrics 阶段 3 | DONE | Pod `1/1 Running`、重启 `0`、位于 node3；Endpoints `10.244.1.7:8080`；最小 RBAC、日志、`v2.20.0` 版本与直接对象指标均验证通过 |
 | kubelet 服务端证书改造（阶段 5A） | DONE | node1、node2、node3 均使用集群 CA 签发证书，SAN 含节点 IP，TLS 校验通过；`kubelet-config` 模板已同步。见[kubelet TLS 复核交接](aiops/handoffs/2026-12-14-AIOPS-010-kubelet-tls.md) |
-| kubelet RBAC 与抓取配置（阶段 5B） | 只读基线完成，未实施 | Prometheus 当前使用 `monitoring/default`；下一步 5B-1 创建专用 ServiceAccount、最小 `nodes/metrics` RBAC 并切换 Deployment，5B-2 再追加两个抓取任务 |
+| kubelet RBAC 与抓取配置（阶段 5B） | DONE | 已创建 `monitoring/prometheus` ServiceAccount、`aiops-prometheus-kubelet-reader` ClusterRole/ClusterRoleBinding（仅 `get nodes/metrics`）；Deployment 已切换；11 个目标全部 `up`，kubelet/cAdvisor 容器指标可查询 |
 | Prometheus 新增抓取任务（阶段 4） | DONE | `promtool` 通过；新增目标 `up=1`；原有四个目标 `up`；对象查询 `kube_node_info=3`、`kube_pod_info=18`、`kube_deployment_spec_replicas=4`、`kube_pod_container_status_restarts_total=18`；`up{job="node-exporter"}` 三系列均为 `1`。见[Prometheus 接入交接](aiops/handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md) |
 
 本轮需要接续的台账文件：
@@ -92,11 +92,11 @@ fi
 | --- | --- | --- |
 | Kubernetes 节点 | node1、node2、node3 均 `Ready` | v1.36.7；containerd 1.7.29；OpenCloudOS 9.6 |
 | Node Exporter | 三个 Pod `Running`，每台一个 | 使用 hostNetwork，监听 `9100/tcp` |
-| Prometheus | 单副本 `Running`，位于 node3 | 当前使用 `monitoring/default`；原有 node-exporter 与 Prometheus 抓取任务工作正常 |
+| Prometheus | 单副本 `Running`，位于 node3 | 使用专用 `monitoring/prometheus` ServiceAccount 与最小 `nodes/metrics` RBAC；11 个目标全部 `up` |
 | Grafana | 单副本 `Running`，位于 node3 | 用户已通过 SSH 隧道访问，「AIOps 主机概览」五个面板有数据 |
 | kube-state-metrics | Running，阶段 3 已验收 | `v2.20.0`，node3，Endpoints `10.244.1.7:8080`，最小 RBAC 与直接指标通过 |
-| kubelet/cAdvisor 抓取 | 未部署 | 当前 Prometheus 未配置对应任务，RBAC/TLS 未实施 |
-| 集群层监控验收 | 未完成 | 缺少目标 `up` 和集群对象/容器指标查询证据 |
+| kubelet/cAdvisor 抓取 | DONE | `kubelet` 与 `kubelet-cadvisor` 各三目标全部 `up`；容器 CPU/内存指标已进入 Prometheus |
+| 集群层监控验收 | DONE | 11 个目标全部健康，集群对象/容器指标可查询，Grafana 主机面板回归正常；`AIOPS-010` 已结案 |
 
 ## 5. 已解决问题和仍存在的问题
 
@@ -105,14 +105,14 @@ fi
 - `AIOPS-ISSUE-005`：Prometheus 非 root 进程无法写 hostPath，修正 `/var/lib/prometheus` 目录属主后恢复。
 - `AIOPS-ISSUE-006`：S2 内网 `9100/tcp` 未放行；云安全组补齐后抓取恢复。
 - `AIOPS-ISSUE-007`：S1–S3 未放行 `8472/udp`，Flannel VXLAN 中断导致 Grafana 经数据源代理查询返回 `502`；补放行后恢复。
+- `AIOPS-ISSUE-008`：原草案拟给 `monitoring/default` 授予宽泛的 `nodes`、`nodes/metrics`、`nodes/proxy`、`services/proxy` 权限并关闭证书校验；未采用。kube-state-metrics 与 Prometheus 使用专用 ServiceAccount，Prometheus 仅获 `get nodes/metrics`，kubelet 使用集群 CA 证书。该项已随阶段 5B、6 验收关闭。
 
-当前未解决问题：
+仍需保留的边界与风险：
 
-- `AIOPS-ISSUE-008`：原 AIOPS-010 草案计划给 `monitoring/default` 增加 `nodes`、`nodes/metrics`、`nodes/proxy`、`services/proxy` 等集群级权限，并设置 `insecure_skip_verify: true`。阶段 3 已改为独立 ServiceAccount，仅授予 nodes、pods、deployments、statefulsets 的 list/watch；阶段 5A 已完成三台 kubelet 的集群 CA 证书改造，kubelet RBAC 仍待实施。
-- kube-state-metrics 阶段 3、4 均已验收通过；父任务仍缺 kubelet/cAdvisor 接入和整体验收。
+- kube-state-metrics、kubelet、kubelet-cadvisor 均已进入 Prometheus；Grafana 五个主机面板回归正常；`AIOPS-010` 已完成结案。
 - node1、node2、node3 的服务端证书均已由集群 CA 签发，SAN 含节点内网 IP，三台集群 CA 校验通过。云安全组未独立审计，当前连通性以 curl 结果为准。
 - node3 操作时保存了监控 Pod 前后快照；node1 操作时保存了全量 Pod 快照和静态 Pod 清单哈希。node2 当时没有保存独立的 Pod 全量快照，但保留了 kubelet 配置回滚备份，后续检查确认节点和工作负载正常。
-- 阶段 5B 只读基线已确认：Prometheus Deployment 的 `serviceAccountName` 未设置，当前使用 `monitoring/default`；`monitoring` 仅有 `default`、`kube-state-metrics` 两个 ServiceAccount；`prometheus-config` 仅有 `node-exporter`、`prometheus`、`kube-state-metrics` 三个 job；没有项目自定义 Prometheus RBAC。
+- 阶段 5B 已完成：Prometheus 使用 `monitoring/prometheus`；`aiops-prometheus-kubelet-reader` 只允许 `get nodes/metrics`；`prometheus-config` 现有 `node-exporter`、`prometheus`、`kube-state-metrics`、`kubelet`、`kubelet-cadvisor` 五个 job；11 个目标全部 `up`。
 - 备份检查只得到用户“通过”的确认，具体行数和原有任务名输出尚未归档。
 
 ## 6. 禁止重复操作和风险
@@ -151,8 +151,8 @@ fi
 
 1. 已完成只读检查：三台 `10250/tcp` 监听，认证与授权模式正确，node3 到三台均为 `HTTP 401`；不开放公网。
 2. 5A 已完成：三台节点的 `serverTLSBootstrap` 已开启，CSR 已审批，证书 issuer 为集群 CA 且 SAN 含节点内网 IP，ConfigMap 模板已同步。
-3. 下一步执行 5B-1：创建 `monitoring/prometheus` ServiceAccount、仅允许 `get nodes/metrics` 的 ClusterRole 及绑定，把 Prometheus Deployment 切换到专用 ServiceAccount，并验证原有五个目标仍正常。
-4. 5B-1 通过后执行 5B-2：追加 `/metrics` 和 `/metrics/cadvisor` 两个抓取任务，验证所有目标健康及认证、授权、TLS 行为。
+3. 5B-1、5B-2 已完成：专用 ServiceAccount、最小 RBAC、Prometheus 身份切换和两个抓取任务均已通过验证，11 个目标全部 `up`。
+4. 阶段 6 已完成：用户确认 Grafana「AIOps 主机概览」五个面板正常；`AIOPS-010` 已更新为 `DONE`。
 
 ### P4：完整验收与结案
 
@@ -166,7 +166,7 @@ fi
 以下内容不能自行推测：
 
 - 备份文件的实际行数，以及用户看到的原有 `job_name` 完整列表。
-- 阶段 4 已验收；阶段 5A 已完成，阶段 5B 仅完成只读基线，专用 ServiceAccount、RBAC 与抓取任务尚未执行。
+- 阶段 4、5A、5B、6 均已完成，`AIOPS-010` 已结案。
 - `kube-controller-manager` 的 CSR 签发前置已通过三台节点的实际签发验证。
 - kubelet 证书轮换后的 CSR 审批流程与是否需要自动审批控制器尚未规划。
 - Prometheus Pod 实际 ServiceAccount 名称之外的完整 Deployment 清单参数。

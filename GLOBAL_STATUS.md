@@ -1,10 +1,10 @@
 # 全局状态
 
-记录日期 2026-12-15。AIOps 的主机层监控与 Grafana 展示已完成；kube-state-metrics 已接入 Prometheus，阶段 4 已验收。阶段 5A 三台 kubelet 服务端证书改造已完成；阶段 5B 只读基线完成，专用 ServiceAccount、RBAC 与 kubelet/cAdvisor 抓取仍待实施。
+记录日期 2026-12-17。AIOps 的主机层监控与 Grafana 展示已完成；kube-state-metrics 与 kubelet/cAdvisor 均已接入 Prometheus，阶段 6 完整验收通过，`AIOPS-010` 已结案。
 
 | 项目 | 当前任务 | Owner | 状态 |
 | --- | --- | --- | --- |
-| AIOps | [AIOPS-010](aiops/TASKS.md) 集群层指标采集 | Agent2 | IN_PROGRESS |
+| AIOps | [AIOPS-010](aiops/TASKS.md) 集群层指标采集 | Agent2 | DONE |
 | CI/CD | [CICD-001](cicd/TASKS.md) 最小发布链路评审 | Agent3 | TODO |
 | ELK | [ELK-001](elk/TASKS.md) 日志链路与资源评审 | Agent3 | TODO |
 
@@ -18,5 +18,5 @@
 - `AIOPS-007` 已验收：2026-12-08 用户执行部署（Grafana 单副本落在 node3、admin 密码由用户指定并入 Secret 不入库、ConfigMap 声明式注册 Prometheus 数据源），并确认经 Grafana 数据源代理查询 `up` 返回 `HTTP 200`、四系列均为 `1`。期间处置跨节点 Pod 网络故障：代理查询返回 `502`，Agent4 诊断为 S1–S3 云安全组未放行节点间 `8472/udp`（Flannel VXLAN 封装包被丢），见[AIOPS-ISSUE-007](aiops/ISSUES.md)与[诊断历史](aiops/diagnostics/history/README.md)。结案依据用户确认，脱敏原始输出未归档；主机层面板留作下一阶段。方案见[展示交接](aiops/handoffs/2026-12-07-AIOPS-007.md)。
 - `AIOPS-008` 已验收：2026-12-10 用户通过 SSH 隧道在浏览器访问 Grafana，确认「AIOps 主机概览」的 CPU、内存、磁盘、网络与负载五个面板均显示数据。主机层监控形成 Node Exporter → Prometheus → Grafana 的可视化闭环，`PROJECT.md` 第 1 层验收完成。验收依据用户现场确认，脱敏原始输出未归档。方案见[面板交接](aiops/handoffs/2026-12-08-AIOPS-008.md)。
 - `AIOPS-009` 已验收：2026-12-10 用户在 Grafana 中另建可编辑仪表盘，按指导完成三个自写 PromQL 面板并确认图形正常显示；独立练习盘与只读的「AIOps 主机概览」并存。验收依据用户确认，手工盘 JSON 未导出归档。
-- `AIOPS-010` 进行中：集群层指标采集。阶段 3、4 已验收。2026-12-15 阶段 5A 完成：node1、node2、node3 均开启 `serverTLSBootstrap`，人工审批 serving CSR 后使用集群 CA 签发证书，SAN 分别含 `10.0.4.8`、`10.0.0.3`、`10.0.0.4`；node3 用集群 CA 访问三台 `10250` 均为 `HTTP 401`，`openssl` 均为 `Verify return code: 0 (ok)`；`kubelet-config` ConfigMap 模板已同步。阶段 5B 只读基线完成：Prometheus 仍使用 `monitoring/default`，`monitoring` 仅有 `default`、`kube-state-metrics` 两个 ServiceAccount，ConfigMap 仅有三个抓取任务；专用 ServiceAccount、最小 RBAC 与 kubelet/cAdvisor 抓取尚未实施。见[Prometheus 接入交接](aiops/handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)、[kubelet TLS 复核交接](aiops/handoffs/2026-12-14-AIOPS-010-kubelet-tls.md)和[HANDOFF](HANDOFF.md)。
-- 同步：2026-12-05 另一台电脑已提交并推送进展（`8cd15c1`）。2026-12-06 本机经用户授权 `git fetch`、`git pull --ff-only` 对齐，并推送 `90455bf`、`2142ec4`。2026-12-07 推送 `6140908`、`fad766b`、`eb663c5`、`86124aa`；期间 SSH 22 与 `ssh.github.com:443` 多次被连接重置（间歇性链路问题），重试后成功。2026-12-08 推送 `e1c2f91`（AIOPS-007 结案）、`05ef14a`（AIOPS-008 登记）、`7272d2f`（AIOPS-009 登记与两阶段计划）。2026-12-10 按用户验收更新 AIOPS-008 与 AIOPS-009 为 `DONE`，启动 AIOPS-010。2026-12-13 完成 kube-state-metrics 阶段 3 验收。2026-12-14 完成阶段 4 验收与阶段 5 只读复核。2026-12-15 完成三台 kubelet 服务端证书改造、TLS 验证与 kubelet-config 模板同步，并完成阶段 5B 只读基线。
+- `AIOPS-010` 已验收 / Agent2 / `DONE`：集群层指标采集。阶段 3、4、5A、5B、6 全部通过。三台 kubelet 使用集群 CA 签发证书，SAN 含节点 IP，`kubelet-config` 模板已同步；Prometheus 使用专用 `monitoring/prometheus` ServiceAccount 与仅允许 `get nodes/metrics` 的最小 RBAC。11 个目标全部 `health=up`、`lastError` 为空；`up{job="kubelet"}`、`up{job="kubelet-cadvisor"}`、`up{job="node-exporter"}` 各三系列为 `1`；`container_memory_working_set_bytes` 与 `container_cpu_usage_seconds_total` 各返回 `69` 条；用户确认 Grafana「AIOps 主机概览」五个主机面板正常。见[Prometheus 接入交接](aiops/handoffs/2026-12-13-AIOPS-010-prometheus-ksm.md)、[kubelet TLS 复核交接](aiops/handoffs/2026-12-14-AIOPS-010-kubelet-tls.md)和[HANDOFF](HANDOFF.md)。
+- 同步：2026-12-05 另一台电脑已提交并推送进展（`8cd15c1`）。2026-12-06 本机经用户授权 `git fetch`、`git pull --ff-only` 对齐，并推送 `90455bf`、`2142ec4`。2026-12-07 推送 `6140908`、`fad766b`、`eb663c5`、`86124aa`；期间 SSH 22 与 `ssh.github.com:443` 多次被连接重置（间歇性链路问题），重试后成功。2026-12-08 推送 `e1c2f91`（AIOPS-007 结案）、`05ef14a`（AIOPS-008 登记）、`7272d2f`（AIOPS-009 登记与两阶段计划）。2026-12-10 按用户验收更新 AIOPS-008 与 AIOPS-009 为 `DONE`，启动 AIOPS-010。2026-12-13 完成 kube-state-metrics 阶段 3 验收。2026-12-14 完成阶段 4 验收与阶段 5 只读复核。2026-12-15 完成三台 kubelet 服务端证书改造、TLS 验证与 kubelet-config 模板同步。2026-12-17 完成阶段 5B 和阶段 6：Prometheus 专用 ServiceAccount、最小 RBAC、kubelet/cAdvisor 抓取、11 目标与 Grafana 面板回归验收，`AIOPS-010` 结案。
