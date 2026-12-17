@@ -1,6 +1,6 @@
 # SRE AI Lab 当前交接
 
-从[全局进度](GLOBAL_STATUS.md)和[项目任务表](aiops/TASKS.md)找到用户本次目标。AIOps 最近一次服务器实施为 AIOPS-010，Owner 为 Agent2，状态为 DONE。后续按新目标接续，已验收的步骤留作参考。
+从[全局进度](GLOBAL_STATUS.md)和[项目任务表](aiops/TASKS.md)找到用户本次目标。AIOps 最近一次服务器实施为 AIOPS-010，状态为 DONE；当前 `AIOPS-011` 由 Agent2 执行中，已交付集群概览面板补丁。用户确认尚未在 S1 执行，计划 2026-12-18 操作；当前环境未变更。
 
 ## 已验证的起点
 
@@ -11,7 +11,7 @@
 
 ## 下一次交流
 
-按[Agent2 实施指导](.ai/ROLE_OPS.md)默认先讲原理，普通操作集中验收一次。用户手动执行，回传脱敏摘要。只对影响本次判断的变化补查。跨 Agent 接手按[交接模板](.ai/HANDOFF_TEMPLATE.md)确认 Owner。
+`AIOPS-011` 计划 2026-12-18 按[集群概览交接](aiops/handoffs/2026-12-17-AIOPS-011-cluster-dashboard.md)执行：先只读核对 provider 与现有 ConfigMap，再备份、追加 `cluster-overview.json`，等待 provider 扫描后在浏览器集中验收。当前尚未执行，不能视为已部署。按[Agent2 实施指导](.ai/ROLE_OPS.md)默认先讲原理，普通操作集中验收一次。用户手动执行，回传脱敏摘要。只对影响本次判断的变化补查。跨 Agent 接手按[交接模板](.ai/HANDOFF_TEMPLATE.md)确认 Owner。
 
 若用户选择学习集群面板，可以在 Grafana Explore 里从[按 Pod 看内存](docs/learning/09-kubelet-cadvisor.md)开始。扩展采集范围时再复核 S3 的内存和磁盘余量。
 

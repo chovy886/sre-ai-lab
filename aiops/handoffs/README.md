@@ -14,3 +14,4 @@
 - [2026-12-13 · AIOPS-010 独立部署 kube-state-metrics](2026-12-13-AIOPS-010-kube-state-metrics.md)
 - [2026-12-13 · AIOPS-010 将 kube-state-metrics 接入 Prometheus](2026-12-13-AIOPS-010-prometheus-ksm.md)
 - [2026-12-14 · AIOPS-010 kubelet 证书、权限与最终验收](2026-12-14-AIOPS-010-kubelet-tls.md)
+- [2026-12-17 · AIOPS-011 Grafana 集群概览仪表盘](2026-12-17-AIOPS-011-cluster-dashboard.md)

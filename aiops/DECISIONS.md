@@ -134,3 +134,11 @@
 - 采用。用户熟悉 Java，指定用 Java 开发电商后端，并交付前端、后端、数据库和中间件。AIOps、CI/CD、ELK 共用这一套系统。早期单服务演示仍可作为分步验收方式。
 - 候选设计。首版按单商户 B2C 规划。Spring Boot 模块化单体、Vue 前端、MySQL、Redis 与 RabbitMQ 的分工及实施顺序见[电商建设方案](../docs/COMMERCE_PLAN.md)。
 - 复核。首轮核对本机依赖和商品数据模型。部署前实测资源余量，评审有状态组件的持久化及恢复。真实支付、物流外部接入作为独立需求评估。
+
+## 2026-12-17：集群概览复用现有 Grafana provisioning 和只读面板包
+
+- 背景：`AIOPS-010` 已让 kube-state-metrics 与 kubelet/cAdvisor 指标进入 Prometheus，现有主机盘只覆盖主机资源，集群对象和容器资源尚无统一展示。
+- 采用：在现有 provider 扫描的 `/var/lib/grafana/dashboards` 内新增独立 JSON 文件 `cluster-overview.json`，仪表盘 uid 为 `aiops-cluster`、标题为 `AIOps 集群概览`，沿用 `allowUiUpdates: false`。通过向现有 `grafana-dashboard-hosts` ConfigMap 合并追加新键交付，不修改 provider、Deployment 或现有 `hosts-overview.json`。
+- 取舍：不为单份新面板另建 provider 或修改 Deployment 挂载，避免 Grafana 重建和额外配置面；代价是 ConfigMap 名称仍含 `hosts`，但其内容按实际用途理解为 Grafana 声明式面板包。
+- 影响与风险：补丁只增加一个文件，provider 定时扫描后无需重启 Grafana 即可加载；若 JSON 无法解析或面板查询异常，仅回滚新增键即可，主机盘不受影响。该盘只展示指标，不改变采集、权限或网络边界。
+- 复核条件：若后续面板数量使单份 ConfigMap 接近 1 MiB、需要按团队拆分，或引入不同 provider 配置，再迁移为独立 ConfigMap 与 projected volume。
