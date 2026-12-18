@@ -1,7 +1,7 @@
 # 2026-12-17 AIOPS-011：Grafana 集群概览仪表盘
 
 - Owner：Agent2
-- 状态：`IN_PROGRESS`。用户于 2026-12-17 确认尚未在 S1 执行，计划 2026-12-18 操作；当前环境未变更，待执行后验收。
+- 状态：`DONE`。2026-12-18 用户回传验收通过：3 个节点 Ready、CPU/内存有曲线、工作负载正常、重启面板有数据、异常表无数据，原「AIOps 主机概览」五个面板正常。验收依据用户浏览器确认，脱敏原始输出未归档。
 - 目标：把已进入 Prometheus 的 Kubernetes 对象、容器资源和重启信息放到一份只读仪表盘中，补齐 `PROJECT.md` 第 2 层的展示缺口。
 - 写集：`aiops/manifests/`、任务/项目/全局状态、决策和本交接。
 
@@ -98,6 +98,8 @@ kubectl -n monitoring get cm grafana-dashboard-hosts \
 执行后应同时看到 `hosts-overview.json` 与 `cluster-overview.json`，且两者长度都大于 0。若命令失败或只剩一个新键，立即按下方回滚范围处理并回传输出。
 
 ## 集中验收
+
+2026-12-18 验收结果：通过。用户确认 3 个节点 Ready、CPU/内存有曲线、工作负载正常、重启面板有数据、异常表无数据；原「AIOps 主机概览」五个面板正常。以下步骤保留作复验记录。
 
 等待约 60 秒，让 kubelet 更新挂载文件和 Grafana provider 扫描。在 S1 执行：
 

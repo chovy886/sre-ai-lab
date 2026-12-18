@@ -1,7 +1,9 @@
 # AIOps 智能运维平台 项目状态
 
-- 用户已选定 Java 电商作为业务载体。商城前台、运营后台、交易后端、数据库和中间件按阶段交付，首项开发 `AIOPS-SHOP-001` 待执行。[建设方案](../docs/COMMERCE_PLAN.md)
-- 2026-12-17，`AIOPS-011` / Agent2 / `IN_PROGRESS`：Grafana 集群概览仪表盘。已准备 8 个只读 provisioned 面板的 ConfigMap 增量补丁。用户确认尚未在 S1 执行，计划 2026-12-18 操作；当前集群未因本任务变更，待执行后回传 Grafana 验收；见[集群面板交接](handoffs/2026-12-17-AIOPS-011-cluster-dashboard.md)。
+- 用户已选定 Java 电商作为业务载体。商城前台、运营后台、交易后端、数据库和中间件按阶段交付。[建设方案](../docs/COMMERCE_PLAN.md)
+- 2026-12-18，`AIOPS-SHOP-001` / Agent1 / `REVIEW`：Java 电商商品模块首轮贯通已交付至 [applications/shop/](../applications/shop/README.md)。包含 Spring Boot 3.5.16 后端（会话登录 + CSRF、分类、商品与多规格、启用/停用、上下架、Flyway V1/V2 迁移与种子数据）、Vue 3 商城与运营双入口、Compose 与说明。本机验证：后端 5 个测试通过（H2 + MockMvc，含文件库重启持久化）；`npm run build` 通过；临时 MySQL 8.0.28 端到端验证空库迁移、建草稿→上架→商城展示→分类过滤→重复标识 409→下架，以及后端重启与 MySQL+后端重启后商品数据仍可读取；`vite preview` 双入口与 `/api` 代理通过。前端宿主绑定已参数化为 `SHOP_HTTP_BIND_ADDRESS`（默认 `127.0.0.1`），供 S4 临时受控验收。待用户在 S4 以 Docker Compose + 浏览器完成最终验收（Compose/Dockerfile 未实际构建，MySQL 8.4 镜像未运行）。见[交付交接](handoffs/2026-12-18-AIOPS-SHOP-001.md)
+- 2026-12-18，`AIOPS-SHOP-002` / Agent2 / `IN_PROGRESS`：S4 Docker Compose 验收环境。用户确认使用空闲且独立的 S4 单机验收，不触碰 S1–S3 Kubernetes 集群；用户明确不使用 SSH 隧道，改为云安全组受控直连。Agent1 已完成应用侧适配：Dockerfile 默认国内构建源可覆盖，Compose 增加容器内存上限、日志轮转、MySQL 停止宽限期，并将前端宿主绑定参数化；S4 本地 `.env` 临时设 `0.0.0.0`，仅按访问者公网 IP `/32` 放行 TCP `8088`，数据库与后端保持回环。预检、安装、部署、直连验收、来源收紧与回滚见[S4 交接](handoffs/2026-12-18-AIOPS-SHOP-002-s4-compose.md)，安全边界见[DECISIONS](DECISIONS.md)。应用侧变更已随用户授权提交推送；尚未在 S4 或云安全组执行任何变更。
+- 2026-12-18，`AIOPS-011` / Agent2 / `DONE`：Grafana 集群概览仪表盘。用户确认 3 个节点 Ready、CPU/内存有曲线、工作负载正常、重启面板有数据、异常表无数据，原「AIOps 主机概览」五个面板正常。集群对象、容器资源与主机资源已在 Grafana 形成展示闭环，`PROJECT.md` 第 2 层展示验收完成。验收依据用户浏览器确认，脱敏原始输出未归档；见[集群面板交接](handoffs/2026-12-17-AIOPS-011-cluster-dashboard.md)。
 - 2026-12-17，`AIOPS-DOC-001` / Agent3 / `DONE`。实施指导默认先解释原理，按风险集中验收。见[实验笔记](../docs/learning/README.md)和[当前交接](../HANDOFF.md)。
 - 部署前环境基线盘点已完成；`AIOPS-001` 由 Agent2 执行指导，状态为 `DONE`。
 - 2026-12-03 已在[环境清单](../docs/ENVIRONMENT_OVERVIEW.md)区分最初四机快照与 S1–S3 统一镜像后的实测。用户确认新基线节点标识唯一、私网六向复测通过。

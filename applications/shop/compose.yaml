@@ -1,0 +1,69 @@
+name: sre-shop
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    mem_limit: 768m
+    stop_grace_period: 30s
+    logging: *default-logging
+    environment:
+      MYSQL_DATABASE: ${SHOP_DB_NAME:-shop}
+      MYSQL_USER: ${SHOP_DB_USER:-shop}
+      MYSQL_PASSWORD: ${SHOP_DB_PASSWORD:?请在 applications/shop/.env 中设置 SHOP_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${SHOP_DB_ROOT_PASSWORD:?请在 applications/shop/.env 中设置 SHOP_DB_ROOT_PASSWORD}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "127.0.0.1:${SHOP_MYSQL_PORT:-3306}:3306"
+    volumes:
+      - shop-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        MAVEN_MIRROR_URL: ${SHOP_MAVEN_MIRROR_URL:-https://maven.aliyun.com/repository/public}
+    restart: unless-stopped
+    mem_limit: 768m
+    logging: *default-logging
+    environment:
+      SHOP_DB_URL: jdbc:mysql://mysql:3306/${SHOP_DB_NAME:-shop}?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&allowPublicKeyRetrieval=true&useSSL=false
+      SHOP_DB_USERNAME: ${SHOP_DB_USER:-shop}
+      SHOP_DB_PASSWORD: ${SHOP_DB_PASSWORD:?请在 applications/shop/.env 中设置 SHOP_DB_PASSWORD}
+      SHOP_ADMIN_USERNAME: ${SHOP_ADMIN_USERNAME:-admin}
+      SHOP_ADMIN_PASSWORD: ${SHOP_ADMIN_PASSWORD:?请在 applications/shop/.env 中设置 SHOP_ADMIN_PASSWORD}
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${SHOP_BACKEND_PORT:-8080}:8080"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NPM_REGISTRY: ${SHOP_NPM_REGISTRY:-https://registry.npmmirror.com}
+    restart: unless-stopped
+    mem_limit: 128m
+    logging: *default-logging
+    depends_on:
+      - backend
+    ports:
+      - "${SHOP_HTTP_BIND_ADDRESS:-127.0.0.1}:${SHOP_HTTP_PORT:-8088}:80"
+
+volumes:
+  shop-mysql-data:
