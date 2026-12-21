@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { adminApi, ApiError } from '../shared/api'
 import { errorMessage } from '../shared/format'
 import type { AdminProduct, AdminSession, Category, InventoryRow, ProductPayload, ShopOrder } from '../shared/types'
@@ -34,10 +34,46 @@ const authError = ref('')
 
 const categories = ref<Category[]>([])
 const products = ref<AdminProduct[]>([])
+const PRODUCT_PAGE_SIZE = 6
+const currentProductPage = ref(1)
 const listLoading = ref(false)
 const listError = ref('')
 const notice = ref('')
 const noticeKind = ref<'success' | 'error'>('success')
+
+type ProductPageItem = number | 'ellipsis-left' | 'ellipsis-right'
+
+const productTotalPages = computed(() =>
+  Math.max(1, Math.ceil(products.value.length / PRODUCT_PAGE_SIZE)),
+)
+const paginatedProducts = computed(() => {
+  const start = (currentProductPage.value - 1) * PRODUCT_PAGE_SIZE
+  return products.value.slice(start, start + PRODUCT_PAGE_SIZE)
+})
+const visibleProductPages = computed<ProductPageItem[]>(() => {
+  const total = productTotalPages.value
+  const current = currentProductPage.value
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, index) => index + 1)
+  }
+  if (current <= 4) {
+    return [1, 2, 3, 4, 5, 'ellipsis-right', total]
+  }
+  if (current >= total - 3) {
+    return [1, 'ellipsis-left', total - 4, total - 3, total - 2, total - 1, total]
+  }
+  return [1, 'ellipsis-left', current - 1, current, current + 1, 'ellipsis-right', total]
+})
+
+watch(productTotalPages, (total) => {
+  if (currentProductPage.value > total) {
+    currentProductPage.value = total
+  }
+})
+
+function goToProductPage(page: number) {
+  currentProductPage.value = Math.min(Math.max(1, page), productTotalPages.value)
+}
 
 const editingId = ref<number | null>(null)
 const saving = ref(false)
@@ -101,6 +137,7 @@ async function loadWorkspace() {
     ])
     categories.value = categoryList
     products.value = productList
+    currentProductPage.value = 1
     applyInventory(inventoryList)
     orders.value = orderPage.items
     if (selectedOrder.value) {
@@ -243,6 +280,7 @@ async function logout() {
   session.value = null
   categories.value = []
   products.value = []
+  currentProductPage.value = 1
   inventory.value = []
   orders.value = []
   selectedOrder.value = null
@@ -318,6 +356,7 @@ async function submitForm() {
       notify('success', `已保存商品「${updated.name}」`)
     }
     products.value = await adminApi.listProducts()
+    currentProductPage.value = 1
     resetForm()
   } catch (error) {
     if (!handleAuthError(error)) {
@@ -432,7 +471,7 @@ onMounted(async () => {
         <span class="brand__mark">S</span>
         <div>
           <strong>SRE 商城 · 运营后台</strong>
-          <span>商品与规格管理</span>
+          <span>商品 · 库存 · 订单</span>
         </div>
       </div>
       <h1>登录</h1>
@@ -460,7 +499,7 @@ onMounted(async () => {
           <span class="brand__mark">S</span>
           <div>
             <strong>SRE 商城 · 运营后台</strong>
-            <span>商品与规格管理</span>
+            <span>商品 · 库存 · 订单</span>
           </div>
         </div>
         <nav class="site-nav">
@@ -479,6 +518,24 @@ onMounted(async () => {
         {{ listError }}
         <button class="btn btn-link" type="button" @click="loadWorkspace">重试</button>
       </p>
+
+      <nav class="admin-quick-nav" aria-label="运营后台快捷导航">
+        <span class="admin-quick-nav__label">快速定位</span>
+        <div class="admin-quick-links">
+          <a class="btn btn-ghost btn--compact" href="#products-panel">
+            商品列表
+            <span class="admin-quick-count">{{ products.length }}</span>
+          </a>
+          <a class="btn btn-ghost btn--compact" href="#inventory-panel">
+            库存调整
+            <span class="admin-quick-count">{{ inventory.length }}</span>
+          </a>
+          <a class="btn btn-ghost btn--compact" href="#orders-panel">
+            订单观察
+            <span class="admin-quick-count">{{ orders.length }}</span>
+          </a>
+        </div>
+      </nav>
 
       <div class="admin-grid">
         <section class="panel">
@@ -598,7 +655,7 @@ onMounted(async () => {
             <p v-if="categoryError" class="field-error">{{ categoryError }}</p>
           </section>
 
-          <section class="panel">
+          <section id="products-panel" class="panel admin-section-anchor">
             <div class="panel__head">
               <div>
                 <p class="eyebrow">PRODUCTS</p>
@@ -614,7 +671,7 @@ onMounted(async () => {
             </p>
 
             <ul v-else class="product-list">
-              <li v-for="product in products" :key="product.id" class="product-row">
+              <li v-for="product in paginatedProducts" :key="product.id" class="product-row">
                 <img
                   v-if="product.imageUrl"
                   class="product-row__thumb"
@@ -655,11 +712,52 @@ onMounted(async () => {
                 </div>
               </li>
             </ul>
+
+            <nav v-if="products.length > 0" class="product-pagination" aria-label="商品列表分页">
+              <span class="product-pagination__summary muted">
+                第 {{ currentProductPage }} / {{ productTotalPages }} 页，共 {{ products.length }} 件
+              </span>
+
+              <div v-if="productTotalPages > 1" class="product-pagination__controls">
+                <button
+                  class="btn btn-ghost btn--compact"
+                  type="button"
+                  :disabled="currentProductPage === 1"
+                  @click="goToProductPage(currentProductPage - 1)"
+                >
+                  上一页
+                </button>
+
+                <template v-for="item in visibleProductPages" :key="item">
+                  <button
+                    v-if="typeof item === 'number'"
+                    class="btn btn--compact"
+                    :class="item === currentProductPage ? 'btn-primary' : 'btn-ghost'"
+                    type="button"
+                    :aria-current="item === currentProductPage ? 'page' : undefined"
+                    :aria-label="`第 ${item} 页`"
+                    @click="goToProductPage(item)"
+                  >
+                    {{ item }}
+                  </button>
+                  <span v-else class="product-pagination__ellipsis" aria-hidden="true">…</span>
+                </template>
+
+                <button
+                  class="btn btn-ghost btn--compact"
+                  type="button"
+                  :disabled="currentProductPage === productTotalPages"
+                  @click="goToProductPage(currentProductPage + 1)"
+                >
+                  下一页
+                </button>
+              </div>
+            </nav>
           </section>
         </div>
       </div>
 
-      <section class="panel inventory-panel">
+      <section id="inventory-panel" class="panel inventory-panel admin-section-anchor">
         <div class="panel__head inventory-head">
           <div>
             <p class="eyebrow">INVENTORY</p>
@@ -768,7 +866,7 @@ onMounted(async () => {
         </div>
       </section>
 
-      <section class="panel inventory-panel">
+      <section id="orders-panel" class="panel inventory-panel admin-section-anchor">
         <div class="panel__head inventory-head">
           <div>
             <p class="eyebrow">ORDERS · READ ONLY</p>

@@ -942,6 +942,52 @@ textarea {
   padding-top: 28px;
 }
 
+.admin-quick-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+  padding: 11px 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.admin-quick-nav__label {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.admin-quick-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.admin-quick-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.admin-section-anchor {
+  scroll-margin-top: 96px;
+}
+
 .admin-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
@@ -1171,6 +1217,39 @@ textarea {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.product-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.product-pagination__summary {
+  font-size: 13px;
+}
+
+.product-pagination__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.product-pagination__controls .btn {
+  min-width: 34px;
+}
+
+.product-pagination__ellipsis {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  color: var(--muted);
 }
 
 .btn--compact {
@@ -1886,6 +1965,29 @@ textarea {
 
   .page-shell {
     padding: 24px 16px 48px;
+  }
+
+  .admin-quick-nav {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .admin-quick-links {
+    width: 100%;
+  }
+
+  .admin-quick-links .btn {
+    flex: 1 1 140px;
+  }
+
+  .product-pagination {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .product-pagination__controls {
+    width: 100%;
   }
 
   .store-hero__copy {
