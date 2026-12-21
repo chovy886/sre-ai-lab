@@ -8,6 +8,7 @@ import type {
   CustomerCart,
   CustomerSession,
   CheckoutPreview,
+  OrderRefund,
   ShopOrder,
   StoreCategory,
   StoreProductCard,
@@ -72,6 +73,11 @@ const ordersBusy = ref(false)
 const ordersError = ref('')
 const ordersNotice = ref('')
 const paymentBusyOrderId = ref<number | null>(null)
+const afterSalesBusy = ref(false)
+const refundReason = ref('')
+const returnCarrier = ref('')
+const returnTrackingNo = ref('')
+const returnNote = ref('')
 
 const activeCategoryName = computed(
   () => categories.value.find((category) => category.slug === activeCategory.value)?.name ?? '本周人气精选',
@@ -208,6 +214,7 @@ async function loadOrders() {
 }
 
 async function viewOrder(order: ShopOrder) {
+  if (selectedOrder.value?.id !== order.id) resetAfterSalesDraft()
   selectedOrder.value = order
   ordersError.value = ''
   try {
@@ -358,6 +365,116 @@ async function cancelOrder(order: ShopOrder) {
     }
   } finally {
     paymentBusyOrderId.value = null
+  }
+}
+
+function resetAfterSalesDraft() {
+  refundReason.value = ''
+  returnCarrier.value = ''
+  returnTrackingNo.value = ''
+  returnNote.value = ''
+}
+
+function isActiveRefund(refund: OrderRefund | null): boolean {
+  return refund?.status === 'REQUESTED' || refund?.status === 'WAITING_RETURN'
+}
+
+function canRequestRefund(order: ShopOrder): boolean {
+  return (
+    ['PAID', 'SHIPPED', 'COMPLETED'].includes(order.status) &&
+    (!order.refund || order.refund.status === 'REJECTED')
+  )
+}
+
+function refundStatusLabel(status: OrderRefund['status']): string {
+  return {
+    REQUESTED: '等待运营审核',
+    WAITING_RETURN: '等待退回商品',
+    SUCCEEDED: '退款完成',
+    REJECTED: '申请已驳回',
+  }[status]
+}
+
+async function confirmReceipt(order: ShopOrder) {
+  if (!window.confirm(`确认已经收到订单 ${order.orderNo} 的全部商品吗？`)) return
+  afterSalesBusy.value = true
+  ordersError.value = ''
+  ordersNotice.value = ''
+  try {
+    replaceOrder(await customerApi.confirmReceipt(order.id, newRequestKey('receive')))
+    ordersNotice.value = '已确认收货，订单已完成'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      ordersError.value = errorMessage(cause)
+    }
+  } finally {
+    afterSalesBusy.value = false
+  }
+}
+
+async function requestRefund(order: ShopOrder) {
+  const reason = refundReason.value.trim()
+  if (!reason) {
+    ordersError.value = '请填写退款原因'
+    return
+  }
+  afterSalesBusy.value = true
+  ordersError.value = ''
+  ordersNotice.value = ''
+  try {
+    const result = await customerApi.requestRefund(order.id, reason, newRequestKey('refund'))
+    replaceOrder(result.order)
+    refundReason.value = ''
+    ordersNotice.value =
+      result.refund.status === 'SUCCEEDED'
+        ? '该订单已经完成全额退款'
+        : result.refund.status === 'WAITING_RETURN'
+          ? '退款已在处理中，请继续退回商品'
+          : '全额退款申请已提交，等待运营审核'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      ordersError.value = errorMessage(cause)
+    }
+  } finally {
+    afterSalesBusy.value = false
+  }
+}
+
+async function submitRefundReturn(refund: OrderRefund | null) {
+  if (!refund) return
+  const carrier = returnCarrier.value.trim()
+  const trackingNo = returnTrackingNo.value.trim()
+  if (!carrier || !trackingNo) {
+    ordersError.value = '请填写退货物流公司和物流单号'
+    return
+  }
+  afterSalesBusy.value = true
+  ordersError.value = ''
+  ordersNotice.value = ''
+  try {
+    const result = await customerApi.submitReturn(
+      refund.id,
+      { carrier, trackingNo, note: returnNote.value.trim() },
+      newRequestKey('return'),
+    )
+    replaceOrder(result.order)
+    resetAfterSalesDraft()
+    ordersNotice.value = '退货物流已提交，等待运营确认入库并退款'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      ordersError.value = errorMessage(cause)
+    }
+  } finally {
+    afterSalesBusy.value = false
   }
 }
 
@@ -1209,6 +1326,123 @@ onMounted(async () => {
               <span>订单总额（{{ selectedOrder.currency }}）</span>
               <strong>{{ formatPrice(selectedOrder.totalAmountCents) }}</strong>
             </div>
+
+            <section v-if="selectedOrder.shipment" class="after-sales-card">
+              <div class="after-sales-card__head">
+                <div>
+                  <p class="eyebrow">FULFILLMENT</p>
+                  <h4>物流履约</h4>
+                </div>
+                <button
+                  v-if="selectedOrder.status === 'SHIPPED' && !isActiveRefund(selectedOrder.refund)"
+                  type="button"
+                  class="btn btn-primary"
+                  :disabled="afterSalesBusy"
+                  @click="confirmReceipt(selectedOrder)"
+                >
+                  {{ afterSalesBusy ? '处理中…' : '确认收货' }}
+                </button>
+              </div>
+              <dl class="order-facts">
+                <div><dt>物流公司</dt><dd>{{ selectedOrder.shipment.carrier }}</dd></div>
+                <div><dt>物流单号</dt><dd>{{ selectedOrder.shipment.trackingNo }}</dd></div>
+                <div><dt>发货时间</dt><dd>{{ formatTime(selectedOrder.shipment.shippedAt) }}</dd></div>
+                <div v-if="selectedOrder.shipment.receivedAt">
+                  <dt>确认收货</dt><dd>{{ formatTime(selectedOrder.shipment.receivedAt) }}</dd>
+                </div>
+              </dl>
+              <p v-if="selectedOrder.shipment.note" class="muted">{{ selectedOrder.shipment.note }}</p>
+            </section>
+
+            <section class="after-sales-card">
+              <div class="after-sales-card__head">
+                <div>
+                  <p class="eyebrow">AFTER-SALES</p>
+                  <h4>全额退款与退货</h4>
+                </div>
+                <span
+                  v-if="selectedOrder.refund"
+                  class="badge"
+                  :class="selectedOrder.refund.status === 'SUCCEEDED' ? 'badge--ok' : 'badge--draft'"
+                >
+                  {{ refundStatusLabel(selectedOrder.refund.status) }}
+                </span>
+              </div>
+
+              <p v-if="isActiveRefund(selectedOrder.refund)" class="muted">
+                处理中的退款会暂时阻止发货或确认收货；运营审核和退货入库完成前请勿重复提交。
+              </p>
+
+              <template v-if="selectedOrder.refund">
+                <div class="refund-summary">
+                  <strong>整单退款 {{ formatPrice(selectedOrder.refund.amountCents) }}</strong>
+                  <span>申请原因：{{ selectedOrder.refund.reason }}</span>
+                  <small v-if="selectedOrder.refund.reviewedAt">
+                    运营处理 {{ formatTime(selectedOrder.refund.reviewedAt) }}
+                    <template v-if="selectedOrder.refund.reviewNote">
+                      · {{ selectedOrder.refund.reviewNote }}
+                    </template>
+                  </small>
+                </div>
+              </template>
+
+              <form
+                v-if="canRequestRefund(selectedOrder)"
+                class="after-sales-form"
+                @submit.prevent="requestRefund(selectedOrder)"
+              >
+                <label class="field">
+                  <span>{{ selectedOrder.refund?.status === 'REJECTED' ? '补充原因并重新申请' : '退款原因' }}</span>
+                  <textarea
+                    v-model="refundReason"
+                    rows="2"
+                    maxlength="500"
+                    placeholder="说明申请整单退款的原因"
+                    required
+                  />
+                </label>
+                <button class="btn btn-ghost" type="submit" :disabled="afterSalesBusy">
+                  {{ afterSalesBusy ? '提交中…' : selectedOrder.refund?.status === 'REJECTED' ? '重新申请' : '申请全额退款' }}
+                </button>
+              </form>
+
+              <template v-if="selectedOrder.refund?.status === 'WAITING_RETURN'">
+                <div v-if="selectedOrder.refund.returnSubmittedAt" class="return-summary">
+                  <strong>退货物流已提交</strong>
+                  <span>
+                    {{ selectedOrder.refund.returnCarrier }} · {{ selectedOrder.refund.returnTrackingNo }}
+                  </span>
+                  <small>提交时间：{{ formatTime(selectedOrder.refund.returnSubmittedAt) }}</small>
+                  <p v-if="selectedOrder.refund.returnNote" class="muted">
+                    {{ selectedOrder.refund.returnNote }}
+                  </p>
+                </div>
+                <form v-else class="after-sales-form after-sales-form--return" @submit.prevent="submitRefundReturn(selectedOrder.refund)">
+                  <label class="field">
+                    <span>退货物流公司</span>
+                    <input v-model="returnCarrier" maxlength="60" placeholder="例如：顺丰模拟" required />
+                  </label>
+                  <label class="field">
+                    <span>退货物流单号</span>
+                    <input v-model="returnTrackingNo" maxlength="100" placeholder="填写退回商品的物流单号" required />
+                  </label>
+                  <label class="field field--grow">
+                    <span>退货备注</span>
+                    <input v-model="returnNote" maxlength="240" placeholder="选填，例如：原包装完整" />
+                  </label>
+                  <button class="btn btn-primary" type="submit" :disabled="afterSalesBusy">
+                    {{ afterSalesBusy ? '提交中…' : '提交退货物流' }}
+                  </button>
+                </form>
+              </template>
+
+              <p v-if="selectedOrder.refund?.status === 'REQUESTED'" class="refund-hint">
+                运营审核通过后：未发货订单会直接完成退款；已发货或已完成订单需要继续提交退货物流。
+              </p>
+              <p v-if="selectedOrder.refund?.status === 'SUCCEEDED'" class="alert alert--success">
+                全额退款已完成，整单商品库存已回补。
+              </p>
+            </section>
           </article>
         </template>
       </section>

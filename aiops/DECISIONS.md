@@ -164,3 +164,12 @@
 - 背景：架构草案使用 `shop_order_created_total`，但当前 Prometheus client 将 `_created` 保留为时间戳后缀，直接注册会导致 `/actuator/prometheus` 抓取失败。
 - 采用：保留 Counter 语义和业务字段，将订单创建成功计数命名为 `shop_order_creations_total`；其他约定指标名不变。README、测试和抓取结果统一使用新名称。
 - 验证：H2 测试断言能从 `/actuator/prometheus` 读取该名称；MySQL 8.0.28 实际运行的应用端点可返回该指标。若后续升级监控客户端支持兼容导出，也应先更新查询与面板，不能并行暴露两个同义计数。
+
+## 2026-12-21：整单售后一单一条申请，资金与库存只结算一次
+
+- 背景：`AIOPS-SHOP-005` 需要在不引入部分退款的前提下支持未发货退款、已发货/已完成退货退款与驳回重提，并保证并发或重复点击不会重复退款或回补库存。
+- 采用：`refund_request` 对 `order_id` 唯一，同一订单只保留一条申请，驳回后由买家补充原因沿原记录重开并保留每次审计；只有 `REQUESTED` 可被驳回，`WAITING_RETURN`/`SUCCEEDED` 不可再驳回。未发货订单审核通过即把申请置 `SUCCEEDED` 并将订单置 `REFUNDED`；已发货/已完成订单先进入 `WAITING_RETURN`，买家提交退货物流、运营确认入库时才置 `SUCCEEDED` 与 `REFUNDED`。发货和确认收货都会检查处理中申请。
+- 库存与资金：退款回补库存使用固定请求号 `ord-{orderId}-refund-restock-{skuId}` 落在 `inventory_movement` 上防重复入账；支付记录只保留原支付成功一次，退款仅改变退款申请与订单状态，不新增支付扣款。售后写接口全部要求 `Idempotency-Key`，重复审核、重复入库或换键重放只返回现态，不再改库存与金额。
+- 审计与指标：业务变更同事务写入 `audit_event`，摘要不包含地址、联系方式、密码或令牌；`shop.refund.completed{stage=before_shipment|returned}` Counter 在事务提交后计数。
+- 验证：后端 16 项测试通过，其中 `FulfillmentRefundIntegrationTest` 覆盖两条退款路径、重复操作、跨买家隔离、角色限制、缺幂等键与审计筛选；MySQL 8.0.28 上完成 V5→V6 原地升级与真实 HTTP 退货退款闭环，库存 `10/0→9/0→10/0`、回补流水 1 条、支付 1 条、审计 9 条，重启后数据保留。
+- 复核条件：若后续支持部分退款、拆单、多仓或真实支付渠道，需重新设计申请与订单的一对一关系及退款幂等键，不在本决策上直接叠加。

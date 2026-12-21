@@ -2,7 +2,16 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { adminApi, ApiError } from '../shared/api'
 import { errorMessage } from '../shared/format'
-import type { AdminProduct, AdminSession, Category, InventoryRow, ProductPayload, ShopOrder } from '../shared/types'
+import type {
+  AdminProduct,
+  AdminSession,
+  AuditEvent,
+  Category,
+  InventoryRow,
+  OrderRefund,
+  ProductPayload,
+  ShopOrder,
+} from '../shared/types'
 
 interface SkuDraft {
   key: number
@@ -101,6 +110,16 @@ const orders = ref<ShopOrder[]>([])
 const selectedOrder = ref<ShopOrder | null>(null)
 const ordersLoading = ref(false)
 const ordersError = ref('')
+const orderActionBusy = ref(false)
+const shipCarrier = ref('')
+const shipTrackingNo = ref('')
+const shipNote = ref('')
+const refundReviewNote = ref('')
+const returnReceiveNote = ref('')
+const auditEvents = ref<AuditEvent[]>([])
+const auditLoading = ref(false)
+const auditError = ref('')
+const auditActionFilter = ref('')
 const filteredInventory = computed(() => {
   const keyword = inventorySearch.value.trim().toLowerCase()
   if (!keyword) return inventory.value
@@ -129,17 +148,19 @@ async function loadWorkspace() {
   listLoading.value = true
   listError.value = ''
   try {
-    const [categoryList, productList, inventoryList, orderPage] = await Promise.all([
+    const [categoryList, productList, inventoryList, orderPage, auditPage] = await Promise.all([
       adminApi.listCategories(),
       adminApi.listProducts(),
       adminApi.listInventory(),
       adminApi.listOrders(0, 50),
+      adminApi.listAuditEvents(0, 50),
     ])
     categories.value = categoryList
     products.value = productList
     currentProductPage.value = 1
     applyInventory(inventoryList)
     orders.value = orderPage.items
+    auditEvents.value = auditPage.items
     if (selectedOrder.value) {
       selectedOrder.value = orderPage.items.find((order) => order.id === selectedOrder.value?.id) ?? null
     }
@@ -172,11 +193,179 @@ async function loadOrders() {
 }
 
 async function viewOrder(order: ShopOrder) {
+  if (selectedOrder.value?.id !== order.id) resetOrderActionDrafts()
   ordersError.value = ''
   try {
     selectedOrder.value = await adminApi.getOrder(order.id)
   } catch (error) {
     if (!handleAuthError(error)) ordersError.value = errorMessage(error)
+  }
+}
+
+function resetOrderActionDrafts() {
+  shipCarrier.value = ''
+  shipTrackingNo.value = ''
+  shipNote.value = ''
+  refundReviewNote.value = ''
+  returnReceiveNote.value = ''
+}
+
+function replaceOrder(updated: ShopOrder) {
+  orders.value = orders.value.map((order) => (order.id === updated.id ? updated : order))
+  if (selectedOrder.value?.id === updated.id) selectedOrder.value = updated
+}
+
+function isActiveRefund(refund: OrderRefund | null): boolean {
+  return refund?.status === 'REQUESTED' || refund?.status === 'WAITING_RETURN'
+}
+
+function refundStatusLabel(status: OrderRefund['status']): string {
+  return {
+    REQUESTED: '待审核',
+    WAITING_RETURN: '待退货',
+    SUCCEEDED: '已退款',
+    REJECTED: '已驳回',
+  }[status]
+}
+
+function auditActionLabel(action: string): string {
+  return {
+    ORDER_CREATED: '订单创建',
+    PAYMENT_SUCCEEDED: '支付成功',
+    PAYMENT_FAILED: '支付失败',
+    ORDER_CANCELLED: '买家取消',
+    ORDER_EXPIRED: '超时关闭',
+    INVENTORY_ADJUSTED: '库存调整',
+    SHIPMENT_CREATED: '订单发货',
+    ORDER_RECEIVED: '确认收货',
+    REFUND_REQUESTED: '申请退款',
+    REFUND_APPROVED: '退款审核通过',
+    REFUND_REJECTED: '退款驳回',
+    REFUND_RETURN_SUBMITTED: '提交退货物流',
+    REFUND_RETURN_RECEIVED: '退货确认入库',
+    REFUND_COMPLETED: '退款完成',
+  }[action] ?? action
+}
+
+function newRequestKey(prefix: string): string {
+  const randomPart =
+    typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+  return `${prefix}-${randomPart}`
+}
+
+async function loadAuditEvents() {
+  auditLoading.value = true
+  auditError.value = ''
+  try {
+    const page = await adminApi.listAuditEvents(0, 50, {
+      action: auditActionFilter.value || undefined,
+    })
+    auditEvents.value = page.items
+  } catch (error) {
+    if (!handleAuthError(error)) auditError.value = errorMessage(error)
+  } finally {
+    auditLoading.value = false
+  }
+}
+
+async function shipSelectedOrder(order: ShopOrder) {
+  const carrier = shipCarrier.value.trim()
+  const trackingNo = shipTrackingNo.value.trim()
+  if (!carrier || !trackingNo) {
+    ordersError.value = '请填写物流公司和物流单号'
+    return
+  }
+  orderActionBusy.value = true
+  ordersError.value = ''
+  try {
+    const updated = await adminApi.shipOrder(
+      order.id,
+      { carrier, trackingNo, note: shipNote.value.trim() },
+      newRequestKey('ship'),
+    )
+    replaceOrder(updated)
+    resetOrderActionDrafts()
+    notify('success', `订单 ${updated.orderNo} 已发货，物流 ${carrier} / ${trackingNo}`)
+    await loadAuditEvents()
+  } catch (error) {
+    if (!handleAuthError(error)) ordersError.value = errorMessage(error)
+  } finally {
+    orderActionBusy.value = false
+  }
+}
+
+async function approveSelectedRefund(refund: OrderRefund | null) {
+  if (!refund) return
+  orderActionBusy.value = true
+  ordersError.value = ''
+  try {
+    const result = await adminApi.approveRefund(
+      refund.id,
+      refundReviewNote.value.trim(),
+      newRequestKey('refund-approve'),
+    )
+    replaceOrder(result.order)
+    refundReviewNote.value = ''
+    notify(
+      'success',
+      result.refund.status === 'SUCCEEDED'
+        ? '未发货订单已全额退款并回补库存'
+        : '退款审核通过，等待买家提交退货物流',
+    )
+    await loadAuditEvents()
+  } catch (error) {
+    if (!handleAuthError(error)) ordersError.value = errorMessage(error)
+  } finally {
+    orderActionBusy.value = false
+  }
+}
+
+async function rejectSelectedRefund(refund: OrderRefund | null) {
+  if (!refund) return
+  const note = refundReviewNote.value.trim()
+  if (!note) {
+    ordersError.value = '请填写驳回原因'
+    return
+  }
+  orderActionBusy.value = true
+  ordersError.value = ''
+  try {
+    const result = await adminApi.rejectRefund(
+      refund.id,
+      note,
+      newRequestKey('refund-reject'),
+    )
+    replaceOrder(result.order)
+    refundReviewNote.value = ''
+    notify('success', '退款申请已驳回，买家可补充原因后重新申请')
+    await loadAuditEvents()
+  } catch (error) {
+    if (!handleAuthError(error)) ordersError.value = errorMessage(error)
+  } finally {
+    orderActionBusy.value = false
+  }
+}
+
+async function receiveSelectedReturn(refund: OrderRefund | null) {
+  if (!refund) return
+  orderActionBusy.value = true
+  ordersError.value = ''
+  try {
+    const result = await adminApi.receiveReturn(
+      refund.id,
+      returnReceiveNote.value.trim(),
+      newRequestKey('return-receive'),
+    )
+    replaceOrder(result.order)
+    returnReceiveNote.value = ''
+    notify('success', '退货已确认入库，全额退款完成并回补库存')
+    await loadAuditEvents()
+  } catch (error) {
+    if (!handleAuthError(error)) ordersError.value = errorMessage(error)
+  } finally {
+    orderActionBusy.value = false
   }
 }
 
@@ -284,6 +473,9 @@ async function logout() {
   inventory.value = []
   orders.value = []
   selectedOrder.value = null
+  auditEvents.value = []
+  auditActionFilter.value = ''
+  resetOrderActionDrafts()
   Object.keys(stockDrafts).forEach((key) => delete stockDrafts[Number(key)])
   editingId.value = null
   notice.value = ''
@@ -471,7 +663,7 @@ onMounted(async () => {
         <span class="brand__mark">S</span>
         <div>
           <strong>SRE 商城 · 运营后台</strong>
-          <span>商品 · 库存 · 订单</span>
+          <span>商品 · 订单 · 审计</span>
         </div>
       </div>
       <h1>登录</h1>
@@ -499,7 +691,7 @@ onMounted(async () => {
           <span class="brand__mark">S</span>
           <div>
             <strong>SRE 商城 · 运营后台</strong>
-            <span>商品 · 库存 · 订单</span>
+            <span>商品 · 订单 · 审计</span>
           </div>
         </div>
         <nav class="site-nav">
@@ -531,8 +723,12 @@ onMounted(async () => {
             <span class="admin-quick-count">{{ inventory.length }}</span>
           </a>
           <a class="btn btn-ghost btn--compact" href="#orders-panel">
-            订单观察
+            订单与售后
             <span class="admin-quick-count">{{ orders.length }}</span>
+          </a>
+          <a class="btn btn-ghost btn--compact" href="#audit-panel">
+            运营审计
+            <span class="admin-quick-count">{{ auditEvents.length }}</span>
           </a>
         </div>
       </nav>
@@ -869,10 +1065,10 @@ onMounted(async () => {
       <section id="orders-panel" class="panel inventory-panel admin-section-anchor">
         <div class="panel__head inventory-head">
           <div>
-            <p class="eyebrow">ORDERS · READ ONLY</p>
-            <h2>订单观察（{{ orders.length }} 笔）</h2>
+            <p class="eyebrow">ORDERS · FULFILLMENT · AFTER-SALES</p>
+            <h2>订单与售后（{{ orders.length }} 笔）</h2>
             <p class="muted">
-              运营端本阶段只读查看订单、支付结果、库存预留对应商品与地址快照；发货等履约动作留待后续任务。
+              查看订单与地址快照，办理整单发货、退款审核、退货入库；处理中的退款会阻止发货和确认收货。
             </p>
           </div>
           <button class="btn btn-ghost" type="button" :disabled="ordersLoading" @click="loadOrders">
@@ -918,6 +1114,149 @@ onMounted(async () => {
               {{ selectedOrder.detailAddress }} · 地址快照 v{{ selectedOrder.addressVersion }}
             </span>
           </div>
+
+          <form
+            v-if="selectedOrder.status === 'PAID' && !isActiveRefund(selectedOrder.refund)"
+            class="after-sales-form after-sales-form--admin"
+            @submit.prevent="shipSelectedOrder(selectedOrder)"
+          >
+            <label class="field">
+              <span>物流公司</span>
+              <input v-model="shipCarrier" maxlength="60" placeholder="例如：顺丰模拟" required />
+            </label>
+            <label class="field">
+              <span>物流单号</span>
+              <input v-model="shipTrackingNo" maxlength="100" placeholder="填写本次发货物流单号" required />
+            </label>
+            <label class="field field--grow">
+              <span>发货备注</span>
+              <input v-model="shipNote" maxlength="240" placeholder="选填" />
+            </label>
+            <button class="btn btn-primary" type="submit" :disabled="orderActionBusy">
+              {{ orderActionBusy ? '处理中…' : '确认发货' }}
+            </button>
+          </form>
+
+          <section v-if="selectedOrder.shipment" class="after-sales-card">
+            <div class="after-sales-card__head">
+              <div>
+                <p class="eyebrow">SHIPMENT SNAPSHOT</p>
+                <h4>物流履约</h4>
+              </div>
+              <span class="badge" :class="selectedOrder.shipment.receivedAt ? 'badge--ok' : 'badge--draft'">
+                {{ selectedOrder.shipment.receivedAt ? '买家已收货' : '运输中' }}
+              </span>
+            </div>
+            <dl class="order-facts">
+              <div><dt>物流公司</dt><dd>{{ selectedOrder.shipment.carrier }}</dd></div>
+              <div><dt>物流单号</dt><dd>{{ selectedOrder.shipment.trackingNo }}</dd></div>
+              <div>
+                <dt>发货时间</dt>
+                <dd>{{ new Date(selectedOrder.shipment.shippedAt).toLocaleString('zh-CN', { hour12: false }) }}</dd>
+              </div>
+              <div v-if="selectedOrder.shipment.receivedAt">
+                <dt>确认收货</dt>
+                <dd>{{ new Date(selectedOrder.shipment.receivedAt).toLocaleString('zh-CN', { hour12: false }) }}</dd>
+              </div>
+            </dl>
+            <p v-if="selectedOrder.shipment.note" class="muted">{{ selectedOrder.shipment.note }}</p>
+          </section>
+
+          <section class="after-sales-card">
+            <div class="after-sales-card__head">
+              <div>
+                <p class="eyebrow">REFUND & RETURN</p>
+                <h4>整单退款</h4>
+              </div>
+              <span
+                v-if="selectedOrder.refund"
+                class="badge"
+                :class="selectedOrder.refund.status === 'SUCCEEDED' ? 'badge--ok' : 'badge--draft'"
+              >
+                {{ refundStatusLabel(selectedOrder.refund.status) }}
+              </span>
+            </div>
+            <p v-if="!selectedOrder.refund" class="muted">买家尚未提交退款申请。</p>
+            <template v-if="selectedOrder.refund">
+              <div class="refund-summary">
+                <strong>退款金额 ¥ {{ (selectedOrder.refund.amountCents / 100).toFixed(2) }}</strong>
+                <span>买家原因：{{ selectedOrder.refund.reason }}</span>
+                <small v-if="selectedOrder.refund.reviewNote">
+                  审核记录：{{ selectedOrder.refund.reviewNote }}
+                </small>
+              </div>
+
+              <form
+                v-if="selectedOrder.refund.status === 'REQUESTED'"
+                class="after-sales-form after-sales-form--review"
+                @submit.prevent
+              >
+                <label class="field field--grow">
+                  <span>审核/驳回说明</span>
+                  <input
+                    v-model="refundReviewNote"
+                    maxlength="500"
+                    placeholder="同意退货时可选填；驳回时必须填写原因"
+                  />
+                </label>
+                <button
+                  class="btn btn-primary"
+                  type="button"
+                  :disabled="orderActionBusy"
+                  @click="approveSelectedRefund(selectedOrder.refund)"
+                >
+                  同意退款
+                </button>
+                <button
+                  class="btn btn-ghost btn--danger-text"
+                  type="button"
+                  :disabled="orderActionBusy"
+                  @click="rejectSelectedRefund(selectedOrder.refund)"
+                >
+                  驳回申请
+                </button>
+              </form>
+
+              <div
+                v-if="selectedOrder.refund.status === 'WAITING_RETURN' && selectedOrder.refund.returnSubmittedAt"
+                class="return-summary"
+              >
+                <strong>买家退货物流已提交</strong>
+                <span>
+                  {{ selectedOrder.refund.returnCarrier }} · {{ selectedOrder.refund.returnTrackingNo }}
+                </span>
+                <small>
+                  提交时间：
+                  {{ new Date(selectedOrder.refund.returnSubmittedAt).toLocaleString('zh-CN', { hour12: false }) }}
+                </small>
+                <p v-if="selectedOrder.refund.returnNote" class="muted">
+                  {{ selectedOrder.refund.returnNote }}
+                </p>
+                <form class="after-sales-form after-sales-form--review" @submit.prevent="receiveSelectedReturn(selectedOrder.refund)">
+                  <label class="field field--grow">
+                    <span>入库验收备注</span>
+                    <input v-model="returnReceiveNote" maxlength="500" placeholder="选填，例如：原包装完整" />
+                  </label>
+                  <button class="btn btn-primary" type="submit" :disabled="orderActionBusy">
+                    {{ orderActionBusy ? '处理中…' : '确认退货入库并退款' }}
+                  </button>
+                </form>
+              </div>
+              <p
+                v-else-if="selectedOrder.refund.status === 'WAITING_RETURN'"
+                class="refund-hint"
+              >
+                已同意退款，等待买家提交退货物流；买家提交前不会回补库存。
+              </p>
+              <p v-if="selectedOrder.refund.status === 'REJECTED'" class="refund-hint">
+                已驳回；买家补充原因后可重新提交，原申请与本次审核均保留审计记录。
+              </p>
+              <p v-if="selectedOrder.refund.status === 'SUCCEEDED'" class="alert alert--success">
+                全额退款已完成，库存只回补一次。
+              </p>
+            </template>
+          </section>
+
           <div class="order-item-list">
             <div v-for="item in selectedOrder.items" :key="item.skuId" class="order-item">
               <span class="cart-row__placeholder">{{ item.productName.slice(0, 1) }}</span>
@@ -934,6 +1273,57 @@ onMounted(async () => {
             <strong>¥ {{ (selectedOrder.totalAmountCents / 100).toFixed(2) }}</strong>
           </div>
         </article>
+      </section>
+
+      <section id="audit-panel" class="panel inventory-panel admin-section-anchor">
+        <div class="panel__head inventory-head">
+          <div>
+            <p class="eyebrow">AUDIT TRAIL</p>
+            <h2>运营审计（最近 {{ auditEvents.length }} 条）</h2>
+            <p class="muted">
+              记录订单、支付、库存、发货与退款状态变化；变更摘要不包含地址、联系方式、密码或令牌。
+            </p>
+          </div>
+          <div class="inventory-tools">
+            <select v-model="auditActionFilter" aria-label="筛选审计动作" @change="loadAuditEvents">
+              <option value="">全部动作</option>
+              <option value="ORDER_CREATED">订单创建</option>
+              <option value="PAYMENT_SUCCEEDED">支付成功</option>
+              <option value="PAYMENT_FAILED">支付失败</option>
+              <option value="ORDER_CANCELLED">买家取消</option>
+              <option value="ORDER_EXPIRED">超时关闭</option>
+              <option value="INVENTORY_ADJUSTED">库存调整</option>
+              <option value="SHIPMENT_CREATED">订单发货</option>
+              <option value="ORDER_RECEIVED">确认收货</option>
+              <option value="REFUND_REQUESTED">申请退款</option>
+              <option value="REFUND_APPROVED">退款审核通过</option>
+              <option value="REFUND_REJECTED">退款驳回</option>
+              <option value="REFUND_RETURN_SUBMITTED">提交退货物流</option>
+              <option value="REFUND_RETURN_RECEIVED">退货确认入库</option>
+              <option value="REFUND_COMPLETED">退款完成</option>
+            </select>
+            <button class="btn btn-ghost" type="button" :disabled="auditLoading" @click="loadAuditEvents">
+              {{ auditLoading ? '刷新中…' : '刷新审计' }}
+            </button>
+          </div>
+        </div>
+        <p v-if="auditError" class="alert alert--error">{{ auditError }}</p>
+        <p v-if="!auditLoading && auditEvents.length === 0" class="empty-inline">暂无匹配的审计记录。</p>
+        <div v-else class="audit-list">
+          <article v-for="event in auditEvents" :key="event.id" class="audit-row">
+            <span class="audit-row__time">
+              {{ new Date(event.createdAt).toLocaleString('zh-CN', { hour12: false }) }}
+            </span>
+            <span class="audit-row__action">{{ auditActionLabel(event.action) }}</span>
+            <div class="audit-row__body">
+              <strong>{{ event.changeSummary }}</strong>
+              <small>
+                {{ event.actorRole }} / {{ event.actorId }} · {{ event.targetType }} #{{ event.targetId }}
+                <template v-if="event.requestId"> · 请求 {{ event.requestId }}</template>
+              </small>
+            </div>
+          </article>
+        </div>
       </section>
     </main>
   </div>

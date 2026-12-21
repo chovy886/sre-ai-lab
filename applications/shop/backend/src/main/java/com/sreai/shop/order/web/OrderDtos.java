@@ -86,6 +86,33 @@ public final class OrderDtos {
             long lineTotalCents) {
     }
 
+    public record ShipmentResponse(
+            long id,
+            String carrier,
+            String trackingNo,
+            String note,
+            String shippedBy,
+            Instant shippedAt,
+            Instant receivedAt) {
+    }
+
+    public record RefundResponse(
+            long id,
+            long orderId,
+            String status,
+            long amountCents,
+            String reason,
+            Instant requestedAt,
+            Instant reviewedAt,
+            String reviewedBy,
+            String reviewNote,
+            String returnCarrier,
+            String returnTrackingNo,
+            String returnNote,
+            Instant returnSubmittedAt,
+            Instant succeededAt) {
+    }
+
     public record OrderResponse(
             Long id,
             Long customerId,
@@ -107,6 +134,8 @@ public final class OrderDtos {
             Instant cancelledAt,
             String cancelReason,
             Instant createdAt,
+            ShipmentResponse shipment,
+            RefundResponse refund,
             List<OrderItemResponse> items) {
     }
 

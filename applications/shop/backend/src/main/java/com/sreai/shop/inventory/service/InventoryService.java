@@ -1,5 +1,6 @@
 package com.sreai.shop.inventory.service;
 
+import com.sreai.shop.audit.service.AuditService;
 import com.sreai.shop.catalog.domain.ProductSku;
 import com.sreai.shop.catalog.repository.ProductSkuRepository;
 import com.sreai.shop.common.web.ApiException;
@@ -32,13 +33,16 @@ public class InventoryService {
     private final ProductSkuRepository productSkuRepository;
     private final InventoryStockRepository inventoryStockRepository;
     private final InventoryMovementRepository inventoryMovementRepository;
+    private final AuditService auditService;
 
     public InventoryService(ProductSkuRepository productSkuRepository,
                             InventoryStockRepository inventoryStockRepository,
-                            InventoryMovementRepository inventoryMovementRepository) {
+                            InventoryMovementRepository inventoryMovementRepository,
+                            AuditService auditService) {
         this.productSkuRepository = productSkuRepository;
         this.inventoryStockRepository = inventoryStockRepository;
         this.inventoryMovementRepository = inventoryMovementRepository;
+        this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
@@ -108,6 +112,13 @@ public class InventoryService {
                 reason);
         inventoryStockRepository.saveAndFlush(stock);
         inventoryMovementRepository.saveAndFlush(movement);
+        auditService.record(
+                "ADMIN",
+                operatorId,
+                "INVENTORY_ADJUSTED",
+                "SKU",
+                sku.getId(),
+                "库存 " + before + " → " + calculated + "，请求号 " + requestNo + "，原因：" + reason);
         return toResponse(movement);
     }
 
@@ -193,6 +204,46 @@ public class InventoryService {
                 "CUSTOMER",
                 customerId,
                 "订单 " + orderNo + " " + reason);
+        inventoryStockRepository.saveAndFlush(stock);
+        inventoryMovementRepository.saveAndFlush(movement);
+    }
+
+    @Transactional
+    public void restockRefund(Long skuId, int quantity, String requestNo,
+                              String operatorId, String orderNo) {
+        if (quantity < 1) {
+            throw ApiException.badRequest("INVALID_REFUND_QUANTITY", "退款回补数量必须为正数");
+        }
+        InventoryStock stock = inventoryStockRepository.findForUpdate(skuId)
+                .orElseThrow(() -> ApiException.conflict("STOCK_NOT_INITIALIZED", "商品规格库存尚未初始化"));
+        Optional<InventoryMovement> known = inventoryMovementRepository.findByRequestNo(requestNo);
+        if (known.isPresent()) {
+            InventoryMovement movement = known.get();
+            if ("REFUND_RESTOCK".equals(movement.getMovementType())
+                    && movement.getSkuId().equals(skuId)
+                    && movement.getAvailableDelta() == quantity) {
+                return;
+            }
+            throw ApiException.conflict("REFUND_RESTOCK_CONFLICT", "退款回补请求号已被不同内容使用");
+        }
+        int before = stock.getAvailable();
+        long calculated = (long) before + quantity;
+        if (calculated > MAX_AVAILABLE_STOCK) {
+            throw ApiException.conflict("STOCK_LIMIT_EXCEEDED", "退款回补后库存超过单 SKU 上限");
+        }
+        stock.changeAvailable(quantity);
+        InventoryMovement movement = new InventoryMovement(
+                skuId,
+                "REFUND_RESTOCK",
+                quantity,
+                0,
+                before,
+                Math.toIntExact(calculated),
+                stock.getReserved(),
+                requestNo,
+                "ADMIN",
+                operatorId,
+                "订单 " + orderNo + " 全额退款回补可售库存");
         inventoryStockRepository.saveAndFlush(stock);
         inventoryMovementRepository.saveAndFlush(movement);
     }

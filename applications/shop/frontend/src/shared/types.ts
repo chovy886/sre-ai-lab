@@ -248,7 +248,38 @@ export interface ShopOrder {
   cancelledAt: string | null
   cancelReason: 'BUYER' | 'EXPIRED' | null
   createdAt: string
+  shipment: Shipment | null
+  refund: OrderRefund | null
   items: OrderItem[]
+}
+
+export interface Shipment {
+  id: number
+  carrier: string
+  trackingNo: string
+  note: string | null
+  shippedBy: string
+  shippedAt: string
+  receivedAt: string | null
+}
+
+export type RefundStatus = 'REQUESTED' | 'WAITING_RETURN' | 'SUCCEEDED' | 'REJECTED'
+
+export interface OrderRefund {
+  id: number
+  orderId: number
+  status: RefundStatus
+  amountCents: number
+  reason: string
+  requestedAt: string
+  reviewedAt: string | null
+  reviewedBy: string | null
+  reviewNote: string | null
+  returnCarrier: string | null
+  returnTrackingNo: string | null
+  returnNote: string | null
+  returnSubmittedAt: string | null
+  succeededAt: string | null
 }
 
 export interface OrderPage {
@@ -265,4 +296,37 @@ export interface PaymentResult {
   result: 'SUCCESS' | 'FAILED'
   amountCents: number
   createdAt: string
+}
+
+export interface RefundAction {
+  order: ShopOrder
+  refund: OrderRefund
+}
+
+export interface RefundPage {
+  items: OrderRefund[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+}
+
+export interface AuditEvent {
+  id: number
+  actorRole: 'ADMIN' | 'CUSTOMER' | 'SYSTEM' | string
+  actorId: string
+  action: string
+  targetType: string
+  targetId: number
+  requestId: string | null
+  changeSummary: string
+  createdAt: string
+}
+
+export interface AuditEventPage {
+  items: AuditEvent[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
 }

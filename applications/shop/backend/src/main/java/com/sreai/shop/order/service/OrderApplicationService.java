@@ -1,5 +1,6 @@
 package com.sreai.shop.order.service;
 
+import com.sreai.shop.audit.service.AuditService;
 import com.sreai.shop.cart.service.CartService;
 import com.sreai.shop.common.web.ApiException;
 import com.sreai.shop.customer.domain.CustomerAccount;
@@ -20,7 +21,6 @@ import com.sreai.shop.order.service.CheckoutQuoteService.PreparedQuote;
 import com.sreai.shop.order.web.OrderDtos.CheckoutPreviewRequest;
 import com.sreai.shop.order.web.OrderDtos.CheckoutPreviewResponse;
 import com.sreai.shop.order.web.OrderDtos.CreateOrderRequest;
-import com.sreai.shop.order.web.OrderDtos.OrderItemResponse;
 import com.sreai.shop.order.web.OrderDtos.OrderPageResponse;
 import com.sreai.shop.order.web.OrderDtos.OrderResponse;
 import com.sreai.shop.order.web.OrderDtos.PaymentRequest;
@@ -62,6 +62,8 @@ public class OrderApplicationService {
     private final CheckoutQuoteService quoteService;
     private final InventoryService inventoryService;
     private final CartService cartService;
+    private final OrderViewService orderViewService;
+    private final AuditService auditService;
     private final ShopBusinessMetrics metrics;
     private final long expirySeconds;
 
@@ -73,6 +75,8 @@ public class OrderApplicationService {
                                    CheckoutQuoteService quoteService,
                                    InventoryService inventoryService,
                                    CartService cartService,
+                                   OrderViewService orderViewService,
+                                   AuditService auditService,
                                    ShopBusinessMetrics metrics,
                                    @Value("${shop.order.expiry-seconds:1800}") long expirySeconds) {
         if (expirySeconds < 1) {
@@ -86,6 +90,8 @@ public class OrderApplicationService {
         this.quoteService = quoteService;
         this.inventoryService = inventoryService;
         this.cartService = cartService;
+        this.orderViewService = orderViewService;
+        this.auditService = auditService;
         this.metrics = metrics;
         this.expirySeconds = expirySeconds;
     }
@@ -163,6 +169,14 @@ public class OrderApplicationService {
         idempotencyRepository.saveAndFlush(new IdempotencyRecord(
                 ACTOR_SCOPE, customerId.toString(), CREATE_ORDER, key, requestHash,
                 "ORDER", order.getId()));
+        auditService.record(
+                "CUSTOMER",
+                customerId.toString(),
+                "ORDER_CREATED",
+                "ORDER",
+                order.getId(),
+                "订单 " + order.getOrderNo() + " 创建，总额 " + order.getTotalAmountCents()
+                        + " 分，商品 " + order.getItems().size() + " 项");
 
         metrics.orderCreated(trafficSource);
         metrics.reservationSucceeded();
@@ -210,6 +224,13 @@ public class OrderApplicationService {
         releaseReservations(order, CancelReason.BUYER);
         order.cancel(CancelReason.BUYER, LocalDateTime.now(ZoneOffset.UTC));
         orderRepository.saveAndFlush(order);
+        auditService.record(
+                "CUSTOMER",
+                customerId.toString(),
+                "ORDER_CANCELLED",
+                "ORDER",
+                order.getId(),
+                "买家取消订单 " + order.getOrderNo() + "，释放预占库存");
         metrics.orderCancelled("buyer");
         return toResponse(order);
     }
@@ -269,6 +290,15 @@ public class OrderApplicationService {
         PaymentAttempt attempt = paymentAttemptRepository.saveAndFlush(new PaymentAttempt(
                 newAttemptNo(now), order, customerId, key, requestHash, order.getTotalAmountCents(),
                 result, reference));
+        auditService.record(
+                "CUSTOMER",
+                customerId.toString(),
+                result == PaymentResult.SUCCESS ? "PAYMENT_SUCCEEDED" : "PAYMENT_FAILED",
+                "ORDER",
+                order.getId(),
+                "订单 " + order.getOrderNo() + " 模拟支付"
+                        + (result == PaymentResult.SUCCESS ? "成功" : "失败")
+                        + "，支付流水 " + attempt.getAttemptNo() + "，金额 " + attempt.getAmountCents() + " 分");
         metrics.paymentAttempted(result.name().toLowerCase(Locale.ROOT));
         return toPaymentResponse(order, attempt);
     }
@@ -353,18 +383,7 @@ public class OrderApplicationService {
     }
 
     private OrderResponse toResponse(ShopOrder order) {
-        List<OrderItemResponse> items = order.getItems().stream().map(item -> new OrderItemResponse(
-                item.getSkuId(), item.getProductId(), item.getProductName(), item.getProductSlug(),
-                item.getImageUrl(), item.getSkuCode(), item.getSpecLabel(), item.getUnitPriceCents(),
-                item.getQuantity(), item.getLineTotalCents())).toList();
-        return new OrderResponse(
-                order.getId(), order.getCustomer().getId(), order.getCustomer().getUsername(),
-                order.getOrderNo(), order.getStatus().name(), order.getTotalAmountCents(), order.getCurrency(),
-                order.getAddressId(), order.getAddressVersion(), order.getRecipientName(), order.getPhone(),
-                order.getProvince(), order.getCity(), order.getDistrict(), order.getDetailAddress(),
-                toInstant(order.getExpiresAt()), toInstant(order.getPaidAt()), toInstant(order.getCancelledAt()),
-                order.getCancelReason() == null ? null : order.getCancelReason().name(),
-                toInstant(order.getCreatedAt()), items);
+        return orderViewService.toResponse(order);
     }
 
     private PaymentResponse toPaymentResponse(ShopOrder order, PaymentAttempt attempt) {

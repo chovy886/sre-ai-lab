@@ -92,6 +92,10 @@ public class ShopBusinessMetrics {
         afterCommit(() -> increment("shop.order.cancelled", "reason", reason));
     }
 
+    public void refundCompleted(String stage) {
+        afterCommit(() -> increment("shop.refund.completed", "stage", stage));
+    }
+
     public void reservationSucceeded() {
         afterCommit(() -> increment("shop.inventory.reservations", "result", "success"));
     }

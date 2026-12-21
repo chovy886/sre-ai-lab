@@ -93,6 +93,10 @@ public class InventoryMovement {
         return skuId;
     }
 
+    public String getMovementType() {
+        return movementType;
+    }
+
     public int getAvailableDelta() {
         return availableDelta;
     }

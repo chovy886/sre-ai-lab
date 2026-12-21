@@ -4,13 +4,31 @@
 | --- | --- |
 | 项目和任务 | AIOps，AIOPS-SHOP-003 至 008，见[任务表](../TASKS.md) |
 | 原 Owner 与接手者 | Agent3 提供架构，Agent1 为 003～006、008 的开发 Owner，领取时记录接手与分支 |
-| 状态和基线 | 003 REVIEW、004 REVIEW；2026-12-21 Agent1 完成订单、库存预留与模拟支付，实际分支 `main`，基线 `0dd82f1`；保留 003 全部未提交修改及既有架构/S4 收尾记录，未提交、未推送 |
-| 已完成 | 商品模块可运行；003 的买家身份域、地址、持久化购物车、库存/幂等流水、SKU 停用保留、V4 迁移及前后台界面已实现；004 的报价、订单快照、库存预留、模拟支付、取消、超时补偿、订单页面和业务指标已实现，自动化与真实 MySQL 8.0.28 本地验收通过 |
-| 下一步 | 用户在 S4 拉取后以 Compose MySQL 8.4 和真实浏览器集中验收 003～004；通过后再按依赖推进 005 履约与退款 |
+| 状态和基线 | 003 REVIEW、004 REVIEW、005 REVIEW；实际分支 `main`，开发基线 `db5b689`。003～004 已随 `fda5fde` 提交推送，运营后台快捷导航与商品分页已随 `db5b689` 提交推送；005 已在本机完成开发与验证，改动保留在工作区待用户验收后统一提交 |
+| 已完成 | 商品模块可运行；003 的买家身份域、地址、持久化购物车、库存/幂等流水、SKU 停用保留、V4 迁移及前后台界面已提交；004 的报价、订单快照、库存预留、模拟支付、取消、超时补偿、订单页面和业务指标已提交；005 的整单发货收货、未发货直接退款、退货入库退款、拒绝重提、库存回补、运营审计、V6 迁移及前后台页面已在工作区完成；自动化与真实 MySQL 8.0.28 本地验收通过 |
+| 下一步 | 由用户在 S4 拉取并重建后端的发包（`docker compose build backend frontend`、`docker compose up -d`）完成 V6 升级与前后端集中验收；随后进入 006 应用观测、模拟流量与面板 |
 | 设计依据 | [交易与可观测性架构](../../docs/COMMERCE_ARCHITECTURE.md) |
 | 写集 | 003～006、008 使用 applications/shop/、任务/项目/全局状态及本任务交接；006 可新增 aiops/manifests/shop/ 下的监控候选配置，沿用现有面板 provisioning |
 | 实施 Owner | Agent2 负责 007，用户执行 S2 及网络变更，开始时再登记准确清单和实施写集 |
-| 验证 | 2026-12-21：后端 13 项通过；`npm run build` 通过；MySQL 8.0.28 上 V3→V4、V4→V5 保真升级，跨买家隔离、库存幂等、单请求购买支付、后端重启持久化、最后一件真实并发与支付/取消竞态通过；S4/8.4/浏览器未执行 |
+| 验证 | 2026-12-21：后端 16 项通过；`npm run build` 通过；MySQL 8.0.28 上 V3→V4、V4→V5、V5→V6 保真升级，跨买家隔离、库存幂等、单请求购买支付、后端重启持久化、最后一件真实并发、支付/取消竞态及真实 HTTP 履约退货退款闭环通过；S4/8.4/浏览器未执行 |
+
+## AIOPS-SHOP-005 集中验收结果
+
+实现基线 `db5b689`，工作分支 `main`，全部改动保留在工作区。新增 V6 迁移 `shipment`（一单一条物流快照）、`refund_request`（一单一条整单退款申请）与 `audit_event`（脱敏运营审计）；新增 `fulfillment`、`refund`、`audit` 模块和 `AfterSalesService`、`OrderViewService`，扩展订单响应包含 `shipment`、`refund`。买家端「我的订单」与运营端「订单与售后 / 运营审计」页面已接入。
+
+| 用例 | 本地结果 | 证据 |
+| --- | --- | --- |
+| 整单发货与确认收货 | 通过 | 仅 `PAID` 且无处理中退款可发货，保存物流快照后订单变 `SHIPPED`，一单一物流；买家本人确认收货后变 `COMPLETED`。重复发货、重复确认收货或换幂等键重放不产生第二条物流记录，也不重复改状态 |
+| 未发货全额退款 | 通过 | `PAID` 订单申请退款为 `REQUESTED`；审核通过即模拟退款成功、订单变 `REFUNDED` 并按 SKU 顺序回补可售库存；审核前处理中申请阻止发货与收货；重复审核/重复申请只回补一次 |
+| 已发货/已完成退货退款 | 通过 | 已发货或已完成订单审核通过进入 `WAITING_RETURN`，不立即回补库存；买家提交退货物流后运营确认入库才模拟退款并回补库存；订单 `COMPLETED → REFUNDED`，退款 `WAITING_RETURN → SUCCEEDED` |
+| 驳回与重提 | 通过 | 只有 `REQUESTED` 可驳回；驳回后买家补充原因沿同一 `refund_request` 重提并保留审计；`WAITING_RETURN`、`SUCCEEDED` 申请驳回返回 `REFUND_NOT_REJECTABLE` / `REFUND_ALREADY_SUCCEEDED` |
+| 幂等、隔离与身份 | 通过 | 所有售后写接口要求 `Idempotency-Key`，同键同内容返回原结果、同键改内容返回 `IDEMPOTENCY_CONFLICT`；跨买家确认收货、退款、退货返回 404；买家调用运营售后接口 403；缺少幂等键 400 |
+| 库存与支付一致性 | 通过 | 退款回补使用 `inventory_movement.request_no = ord-{orderId}-refund-restock-{skuId}` 防重复入账；重复入库、换键重放只产生一条 `REFUND_RESTOCK`；支付记录仍只有原支付成功一条，不产生第二次扣款 |
+| 审计与指标 | 通过 | 下单、支付成功/失败、取消、超时关闭、库存调整、发货、收货、退款申请/审核/驳回/退货物流/入库/完成均写 `audit_event`，摘要不含地址、联系方式、密码或令牌；`shop.refund.completed{stage=before_shipment|returned}` 在事务提交后计数；`GET /api/admin/audit-events` 支持动作、对象类型、对象 ID 与有界分页 |
+| 自动化与前端构建 | 通过 | 后端 `Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`（新增 `FulfillmentRefundIntegrationTest` 3 项：服务层两条退款路径与 HTTP/安全/审计）；`npm run build` 通过（`vue-tsc --noEmit` + Vite 生产构建，包含 `index.html` 与 `admin.html`） |
+| MySQL 8.0.28 V5→V6 与真实 HTTP | 通过 | 旧 `shop` 库 V5、28 商品、60 SKU、1 订单、60 库存原地升级 V6，存量数据保留并通过 Hibernate `validate`；真实 HTTP 完成新买家注册、地址、对已上架 SKU 2 报价下单、支付成功、运营发货、确认收货、申请退款、审核待退货、提交退货物流、确认入库退款；最终订单 `REFUNDED`、退款 `SUCCEEDED`，SKU 2 库存 `10/0 → 9/0 → 10/0`，回补流水 1 条、支付尝试 1 条、审计 9 条；相同幂等键重放库存不变，`shop_refund_completed_total{stage="returned"}=1`；重启后端后 Flyway 无新迁移，退款、审计与 `shop_orders_current{status="refunded"}=1` 仍在 |
+
+尚未执行：S4 上 `git pull` 后的 Compose 重新构建与启动、Compose 的 MySQL 8.4 镜像、真实浏览器交互/视觉走查。因此 `AIOPS-SHOP-005` 标记为 `REVIEW`，不标记 `DONE`。本轮未提交、未推送。
 
 ## AIOPS-SHOP-004 集中验收结果
 

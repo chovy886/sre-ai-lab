@@ -1,6 +1,6 @@
-# SRE AI Lab · Java 电商（商品与交易基础）
+# SRE AI Lab · Java 电商（商品、交易与售后）
 
-任务：`AIOPS-SHOP-001`、`AIOPS-SHOP-003` 与 `AIOPS-SHOP-004`（Owner：Agent1）。项目保留商品目录与运营后台，已具备买家账号、地址、购物车、SKU 库存、订单、库存预留、模拟支付、取消与超时补偿，数据持久化到 MySQL。
+任务：`AIOPS-SHOP-001`、`AIOPS-SHOP-003`、`AIOPS-SHOP-004` 与 `AIOPS-SHOP-005`（Owner：Agent1）。项目保留商品目录与运营后台，已具备买家账号、地址、购物车、SKU 库存、订单、库存预留、模拟支付、取消与超时补偿、整单发货收货、全额退款退货与运营审计，数据持久化到 MySQL。
 
 ## 本阶段范围
 
@@ -15,11 +15,14 @@
 | 库存与历史 | 每个 SKU 一条库存记录，初始为零；运营按非零增量调整并保存唯一请求号流水；移除规格改为停用并保留原 ID，商城隐藏但历史购物车仍可读取且标记不可购买 |
 | 结算与订单 | 结算预览由服务端重算价格、库存和地址快照并返回报价指纹；下单确认总额与指纹，任一 SKU 不可售或库存不足时整单回滚；订单保留商品、价格、规格、图片与地址快照 |
 | 库存预留与模拟支付 | 创建订单原子预占库存并清理本次购买的购物车数量；模拟支付失败保留预留，成功时消耗预留；买家取消与 30 分钟超时补偿只释放一次；重复支付/取消不重复改变库存 |
+| 履约与收货 | 运营对已支付且无处理中退款的订单整单发货并保存物流快照；买家确认收货后订单由 `SHIPPED` 变 `COMPLETED`；一单一物流，重复发货或确认收货不重复改状态 |
+| 全额退款与退货 | 买家可对已支付、已发货或已完成订单申请整单全额退款；未发货订单审核通过即模拟退款并回补库存；已发货/已完成订单审核通过进入待退货，买家提交退货物流、运营确认入库后才回补库存并完成退款；申请被驳回可由买家补充原因沿同一申请重提 |
+| 运营审计 | 下单、支付成功/失败、取消、超时关闭、库存调整、发货、确认收货、退款申请/审核/驳回/退货物流/入库/完成均写入脱敏审计事件；运营可按动作、对象类型与对象 ID 分页筛选 |
 | 幂等与并发 | 下单和支付要求 `Idempotency-Key`，同键同内容返回原结果，同键改内容返回 409；买家行锁串行化同一买家交易，SKU、预留和库存按固定顺序加锁；最后一件由数据库锁保证只有一个买家成功 |
-| 持久化与迁移 | MySQL + Flyway（`V1` 建表、`V2` 初始分类、`V3` 演示目录与图片、`V4` 买家/地址/购物车/库存、`V5` 订单/订单项/预留/支付/幂等），应用重启后数据保留 |
+| 持久化与迁移 | MySQL + Flyway（`V1` 建表、`V2` 初始分类、`V3` 演示目录与图片、`V4` 买家/地址/购物车/库存、`V5` 订单/订单项/预留/支付/幂等、`V6` 发货/退款/审计），应用重启后数据保留 |
 | 可观测性基础 | Actuator `/actuator/health`、`/actuator/prometheus`；请求 ID（`X-Request-Id`）响应头与日志 MDC |
 
-当前不包含：发货履约、退款退货、售后、Redis、RabbitMQ、Kubernetes 清单。这些按[交易架构](../../docs/COMMERCE_ARCHITECTURE.md)在后续阶段交付；运营后台本阶段只读查看订单，不提供发货按钮。
+当前不包含：真实支付渠道、拆单与部分退款、Redis、RabbitMQ、Kubernetes 清单。这些按[交易架构](../../docs/COMMERCE_ARCHITECTURE.md)在后续阶段交付；物流、支付与退款均为演示/模拟实现。
 
 ## 技术栈
 
@@ -74,13 +77,14 @@ Dockerfile 构建默认使用国内源（Maven：`https://maven.aliyun.com/repos
 
 ### 集中验收步骤
 
-1. 空库初始化：首次 `docker compose up` 会创建 MySQL 数据卷 `shop-mysql-data` 与数据库 `shop`；后端启动时 Flyway 自动执行 `V1`～`V5`。`docker compose logs backend` 应出现 `Successfully applied 5 migrations`。商城初始有 8 个品类、27 个已上架商品、59 个 SKU；数据库同时生成 59 条可用和预留均为零的库存记录。旧 V4 数据卷启动时只增量执行 V5，并保留商品、买家、地址、购物车与库存。
+1. 空库初始化：首次 `docker compose up` 会创建 MySQL 数据卷 `shop-mysql-data` 与数据库 `shop`；后端启动时 Flyway 自动执行 `V1`～`V6`。`docker compose logs backend` 应出现 `Successfully applied 6 migrations`。商城初始有 8 个品类、27 个已上架商品、59 个 SKU；数据库同时生成 59 条可用和预留均为零的库存记录。旧 V5 数据卷启动时只增量执行 V6，并保留商品、买家、地址、购物车、库存与历史订单。
 2. 运营补货与上架：打开运营后台登录，在「库存调整」为「星云 Studio 头戴式降噪耳机」的任一规格输入请求号、增量 `10` 和原因并提交；再次以同一请求号、增量、原因重试应返回原结果且不重复增加。仍可创建商品并上架，移除已有规格后它以停用状态保留在原 ID。
 3. 买家隔离：在商城注册买家 A 和买家 B；买家 A 保存地址并把已补货规格加入购物车，退出后登录买家 B，不应看到 A 的地址或购物车。直接使用 A 的地址 ID 访问 B 的资源应返回 404。
 4. 商城展示：匿名可浏览商品；登录买家可在详情看到 SKU 当前库存并加入购物车，在地址/购物车弹层修改或删除自己的数据。购物车在规格停用、商品下架或库存不足时保留历史行并给出不可购买提示。
 5. 重启持久化：执行 `docker compose restart backend`（或 `docker compose down` 后再执行 `docker compose up -d`，不要加 `-v`）→ 重新登录后地址、购物车数量与库存仍在，同请求号重放仍不重复入账。
 6. 可选回归：管理员与买家可使用相同用户名，但必须从各自入口认证；买家调用 `/api/admin/**` 返回 403，管理员调用 `/api/customer/**` 也返回 403。已上架商品不能保存为启用规格为零。
 7. 交易闭环：补货后以两个买家分别把最后一个可用单位加入购物车并同时结算，只应有一个订单成功，另一个返回库存不足且不留下订单或预占。成功买家在「我的订单」依次模拟支付失败和成功：失败后仍为待支付且预留不变，成功后预留归零。另建一笔待支付订单并取消两次，库存只恢复一次。可用两个 SKU 下单后修改其中一个价格，再以旧报价指纹提交，应返回 `PRICE_CHANGED` 且库存不变。
+8. 履约、退款与审计：运营在后台「订单与售后」对已支付订单填写物流公司、单号和备注后发货，买家在「我的订单」确认收货；随后买家申请全额退款，运营审核通过并等待退货，买家填写退货物流，运营“确认退货入库并退款”。完成后订单为 `REFUNDED`、退款为 `SUCCEEDED`、库存只回补一次；重复点击入库或用同一幂等键重放不应再次增加库存。另建一笔已支付未发货订单，申请退款后运营可驳回，买家补充原因后可重新提交，审核通过即直接退款并回补库存。后台「运营审计」可按动作筛选并看到上述动作记录。
 
 > 重置本机数据：`docker compose down -v` 会删除 MySQL 数据卷，请确认后再执行。
 
@@ -163,7 +167,16 @@ Compose 额外使用 `SHOP_DB_NAME`、`SHOP_DB_ROOT_PASSWORD`、`SHOP_MYSQL_PORT
 | GET | `/api/customer/orders`、`/api/customer/orders/{id}` | 买家 | 分页查看本人订单与详情；跨买家返回 404 |
 | POST | `/api/customer/orders/{id}/cancel` | 买家 + CSRF | 取消待支付订单并释放预留；重复取消返回原结果 |
 | POST | `/api/customer/orders/{id}/payments` | 买家 + CSRF | Header `Idempotency-Key`；`outcome=SUCCESS/FAILED` 模拟支付 |
-| GET | `/api/admin/orders`、`/api/admin/orders/{id}` | 管理员 | 只读查看全部订单与快照，不提供发货或退款动作 |
+| POST | `/api/customer/orders/{id}/confirm-receipt` | 买家 + CSRF | Header `Idempotency-Key`；确认收货，`SHIPPED → COMPLETED`，仅本人订单 |
+| POST | `/api/customer/orders/{id}/refunds` | 买家 + CSRF | Header `Idempotency-Key`；申请整单全额退款；被驳回后携带新原因重新提交继续沿用同一申请 |
+| POST | `/api/customer/refunds/{id}/return` | 买家 + CSRF | Header `Idempotency-Key`；待退货状态下提交退货物流，仅本人退款申请 |
+| GET | `/api/admin/orders`、`/api/admin/orders/{id}` | 管理员 | 查看全部订单与快照（响应含 `shipment` 与 `refund` 售后快照） |
+| POST | `/api/admin/orders/{id}/ship` | 管理员 + CSRF | Header `Idempotency-Key`；对已支付且无处理中退款的订单整单发货，一单一物流 |
+| GET | `/api/admin/refunds` | 管理员 | 分页查看退款申请（`page`、`size`） |
+| POST | `/api/admin/refunds/{id}/approve` | 管理员 + CSRF | Header `Idempotency-Key`；审核通过：未发货立即模拟退款并回补库存；已发货/已完成进入 `WAITING_RETURN` |
+| POST | `/api/admin/refunds/{id}/reject` | 管理员 + CSRF | Header `Idempotency-Key`；仅 `REQUESTED` 可驳回，已通过待退货的申请不能驳回 |
+| POST | `/api/admin/refunds/{id}/receive-return` | 管理员 + CSRF | Header `Idempotency-Key`；买家已提交退货物流后确认入库，模拟退款并回补库存，重复确认不重复回补 |
+| GET | `/api/admin/audit-events` | 管理员 | 分页查询审计事件，可按 `action`、`targetType`、`targetId` 过滤 |
 
 买家通过 `/api/customer/auth/csrf`、`register`、`login`、`logout`、`me` 使用独立的 `CUSTOMER` 身份域；管理员继续使用 `/api/admin/auth/*` 的 `ADMIN` 身份域。写请求（POST/PUT/DELETE）需取得 `XSRF-TOKEN` Cookie，并在请求头携带 `X-XSRF-TOKEN`（前端 `src/shared/api.ts` 已自动处理）。错误响应统一为：
 
@@ -174,7 +187,7 @@ Compose 额外使用 `SHOP_DB_NAME`、`SHOP_DB_ROOT_PASSWORD`、`SHOP_MYSQL_PORT
 ## 测试与构建
 
 ```powershell
-# 后端：13 个测试（4 个原有商品流程 + 3 个交易基础 + 4 个订单交易 + 1 个文件库重启持久化 + 1 个演示目录）
+# 后端：16 个测试（4 个原有商品流程 + 3 个交易基础 + 4 个订单交易 + 3 个履约退款审计 + 1 个文件库重启持久化 + 1 个演示目录）
 cd backend
 mvn test
 
@@ -195,8 +208,9 @@ npm run build
 - `PersistenceRestartTest`：两次启动 Spring 应用连接同一文件数据库，第一次创建并上架的商品、库存 7、买家 BCrypt 账号、地址和数量 2 的购物车在第二次启动后全部可读取。
 - `SeedCatalogIntegrationTest`：V3 后商城有 8 个品类和 27 个已上架商品，全部包含图片、描述与至少 2 个启用规格；分类筛选、价格区间和单商品规格接口均可读取。
 - `OrderFlowIntegrationTest`：服务端重算报价与字段快照；下单和支付幂等重放/同键改参冲突；跨买家订单与支付 404；支付失败保留预留、成功消耗预留；买家取消重复执行只释放一次；最后一件并发仅一人成功；多 SKU 任一缺货整单回滚；价格变化拒绝旧指纹；过期补偿幂等；支付与取消竞争只有一个终态；购物车只清理本次购买数量；HTTP/CSRF 与管理员只读接口；业务 Counter/Gauge 和 `/actuator/prometheus` 实际输出。创建订单时，报价阶段即按 SKU 顺序悲观锁定库存，避免先读快照、后锁行造成过期版本比较。
+- `FulfillmentRefundIntegrationTest`：已支付订单整单发货、确认收货、已完成订单退货退款全链路；重复发货/收货/审核/退货物流/入库不重复变更库存与支付记录；未发货退款审核通过直接退款并回补库存；驳回后补充原因沿用同一申请重提；处理中退款阻止发货与收货；跨买家确认收货、退款与退货为 404；待退货状态不能驳回；HTTP 层校验买家调用运营售后接口 403、运营接口仅 ADMIN、缺少 `Idempotency-Key` 返回 400、越权订单返回 404、审计事件按动作/对象过滤；`shop.refund.completed{stage}` 指标与 `REFUND_RESTOCK` 唯一流水。
 
-本轮 2026-12-21 本机实际结果：Maven `Tests run: 13, Failures: 0, Errors: 0, Skipped: 0`；`npm run build` 通过。
+本轮 2026-12-21 本机实际结果：Maven `Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`；`npm run build` 通过（`vue-tsc --noEmit` + Vite 生产构建）。
 
 ### 真实 MySQL 8.0.28 验收
 
@@ -208,6 +222,8 @@ npm run build
 - 最后一件并发：MySQL 8.0.28 上两个独立买家同时提交同一 SKU 数量 1；结果恰为一个 `201` 订单和一个 `409 STOCK_INSUFFICIENT`，竞争后仅有该订单及 1 条 `RESERVED` 预留，库存为可用 0、预留 1；取消后库存恢复为可用 1、预留 0，预留变为 `RELEASED`，流水只有一次 `ORDER_RESERVED -1/+1` 和一次 `ORDER_RELEASED +1/-1`。首次实测曾暴露“普通读取后再悲观锁定”在 MySQL `REPEATABLE READ` 下返回 500；创建报价改为从首次读取起锁库存后复测通过。
 - 支付与取消竞争：MySQL 8.0.28 上同一买家通过两个独立会话并发支付成功与取消，取消先取得终态时为 `200 CANCELLED`，支付返回 `409 ORDER_NOT_PAYABLE`；库存保持可用 1、预留 0，只产生一次释放，未出现回补与消费同时成功。
 - Prometheus 实际抓取可见 `shop_order_creations_total`、`shop_order_rejected_total`、`shop_payment_attempts_total`、`shop_order_cancelled_total`、`shop_inventory_reservations_total`、`shop_orders_current` 与 `shop_inventory_reserved_units`。当前 Prometheus client 保留 `_created` 时间戳后缀，原架构中的 `shop_order_created_total` 会冲突，故采用等价可导出名 `shop_order_creations_total`，决定见[架构决定](../../aiops/DECISIONS.md)。
+- V5→V6 原地升级与售后闭环：旧 `shop` 库升级前为 V5、28 商品、60 SKU、1 订单、60 条库存；新后端启动后 Flyway 应用 V6 并新增 `shipment`、`refund_request`、`audit_event` 三表，Hibernate `validate` 通过且存量数据不变。真实 HTTP 完成新买家注册、地址、对已上架 SKU 2 报价、幂等下单、模拟支付成功、运营发货、买家确认收货、申请退货退款、运营审核、买家提交退货物流、运营确认入库；订单状态依次为 `PAID → SHIPPED → COMPLETED → REFUNDED`，退款 `REQUESTED → WAITING_RETURN → SUCCEEDED`，SKU 2 库存由 `10/0` 扣减到 `9/0` 后回补为 `10/0`，`REFUND_RESTOCK` 流水仅 1 条，支付尝试仅 1 条 `SUCCESS`，审计记录 9 条动作。相同幂等键重放入库退款仍为 `SUCCEEDED` 且库存不变；`shop_refund_completed_total{stage="returned"}=1`。后端重启后 Flyway 显示 schema 已是最新、无迁移，退款记录仍为 `SUCCEEDED`、审计 9 条、`shop_orders_current{status="refunded"}=1`。
+- 真实 MySQL 上尚未覆盖的项：Compose 的 MySQL `8.4`、S4 拉取发包与真实浏览器交互验收仍需用户在 S4 执行。
 
 ## 演示数据与图片
 
@@ -222,4 +238,4 @@ npm run build
 - 管理员密码只在启动时以 BCrypt 哈希保存在内存，不写入数据库或日志。
 - 会话 Cookie `SHOP_SESSION` 默认 `HttpOnly`、`SameSite=Strict`；生产 HTTPS 场景将 `SHOP_COOKIE_SECURE=true`。
 - 云端 `SHOP_HTTP_BIND_ADDRESS=0.0.0.0` 只用于短期受控验收：必须同时在云安全组按访问者公网 IP `/32` 放行 TCP `8088`，不得开放 `3306` 或 `8080`。公网明文 HTTP 不用于正式环境，验收后删除规则并恢复回环绑定。
-- 模拟支付只接受明确的 `SUCCESS/FAILED` 结果，不连接真实渠道、不保存卡号或支付凭证；订单金额以人民币分保存。当前未实现登录限流、多管理员、发货、退款与完整业务审计，后续任务按[交易架构](../../docs/COMMERCE_ARCHITECTURE.md)补齐。
+- 模拟支付只接受明确的 `SUCCESS/FAILED` 结果，不连接真实渠道、不保存卡号或支付凭证；订单金额以人民币分保存。物流、退款与入库均为演示规则；当前仍未实现登录限流、多管理员、拆单与部分退款，后续任务按[交易架构](../../docs/COMMERCE_ARCHITECTURE.md)补齐。

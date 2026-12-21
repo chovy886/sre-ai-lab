@@ -136,6 +136,18 @@ public class ShopOrder {
         this.cancelledAt = now;
     }
 
+    public void markShipped() {
+        this.status = OrderStatus.SHIPPED;
+    }
+
+    public void markCompleted() {
+        this.status = OrderStatus.COMPLETED;
+    }
+
+    public void markRefunded() {
+        this.status = OrderStatus.REFUNDED;
+    }
+
     @PrePersist
     void onCreate() {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);

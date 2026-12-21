@@ -1,6 +1,7 @@
 import type {
   AdminProduct,
   AdminSession,
+  AuditEventPage,
   CustomerAddress,
   CustomerAddressPayload,
   CustomerCart,
@@ -12,6 +13,8 @@ import type {
   CheckoutItemPayload,
   CheckoutPreview,
   OrderPage,
+  RefundAction,
+  RefundPage,
   PaymentResult,
   ProductPayload,
   ShopOrder,
@@ -137,6 +140,39 @@ export const adminApi = {
   listOrders: (page = 0, size = 50) =>
     request<OrderPage>('GET', `/api/admin/orders?page=${page}&size=${size}`),
   getOrder: (id: number) => request<ShopOrder>('GET', `/api/admin/orders/${id}`),
+  shipOrder: (
+    id: number,
+    payload: { carrier: string; trackingNo: string; note: string },
+    idempotencyKey: string,
+  ) =>
+    request<ShopOrder>('POST', `/api/admin/orders/${id}/ship`, payload, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
+  listRefunds: (page = 0, size = 50) =>
+    request<RefundPage>('GET', `/api/admin/refunds?page=${page}&size=${size}`),
+  approveRefund: (id: number, note: string, idempotencyKey: string) =>
+    request<RefundAction>('POST', `/api/admin/refunds/${id}/approve`, { note }, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
+  rejectRefund: (id: number, note: string, idempotencyKey: string) =>
+    request<RefundAction>('POST', `/api/admin/refunds/${id}/reject`, { note }, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
+  receiveReturn: (id: number, note: string, idempotencyKey: string) =>
+    request<RefundAction>('POST', `/api/admin/refunds/${id}/receive-return`, { note }, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
+  listAuditEvents: (
+    page = 0,
+    size = 50,
+    filters: { action?: string; targetType?: string; targetId?: number } = {},
+  ) => {
+    const query = new URLSearchParams({ page: String(page), size: String(size) })
+    if (filters.action) query.set('action', filters.action)
+    if (filters.targetType) query.set('targetType', filters.targetType)
+    if (filters.targetId !== undefined) query.set('targetId', String(filters.targetId))
+    return request<AuditEventPage>('GET', `/api/admin/audit-events?${query.toString()}`)
+  },
 }
 
 export const customerApi = {
@@ -176,6 +212,10 @@ export const customerApi = {
     request<OrderPage>('GET', `/api/customer/orders?page=${page}&size=${size}`),
   getOrder: (id: number) => request<ShopOrder>('GET', `/api/customer/orders/${id}`),
   cancelOrder: (id: number) => request<ShopOrder>('POST', `/api/customer/orders/${id}/cancel`),
+  confirmReceipt: (id: number, idempotencyKey: string) =>
+    request<ShopOrder>('POST', `/api/customer/orders/${id}/confirm-receipt`, undefined, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
   payOrder: (
     id: number,
     outcome: 'SUCCESS' | 'FAILED',
@@ -183,6 +223,18 @@ export const customerApi = {
     idempotencyKey: string,
   ) =>
     request<PaymentResult>('POST', `/api/customer/orders/${id}/payments`, { outcome, providerReference }, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
+  requestRefund: (id: number, reason: string, idempotencyKey: string) =>
+    request<RefundAction>('POST', `/api/customer/orders/${id}/refunds`, { reason }, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    }),
+  submitReturn: (
+    id: number,
+    payload: { carrier: string; trackingNo: string; note: string },
+    idempotencyKey: string,
+  ) =>
+    request<RefundAction>('POST', `/api/customer/refunds/${id}/return`, payload, {
       headers: { 'Idempotency-Key': idempotencyKey },
     }),
 }
