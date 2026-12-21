@@ -88,7 +88,12 @@ public class CatalogService {
             throw ApiException.conflict("SKU_CODE_EXISTS", "规格编码已存在: " + conflicts.getFirst().getSkuCode());
         }
 
-        Product product = new Product(category, request.name().trim(), slug, normalizeDescription(request.description()));
+        Product product = new Product(
+                category,
+                request.name().trim(),
+                slug,
+                normalizeDescription(request.description()),
+                normalizeImageUrl(request.imageUrl()));
         for (int index = 0; index < skus.size(); index++) {
             NormalizedSku sku = skus.get(index);
             boolean enabled = sku.enabled() == null || sku.enabled();
@@ -133,7 +138,12 @@ public class CatalogService {
             throw ApiException.conflict("SKU_CODE_EXISTS", "规格编码已存在: " + conflicts.getFirst().getSkuCode());
         }
 
-        product.updateDetails(category, request.name().trim(), slug, normalizeDescription(request.description()));
+        product.updateDetails(
+                category,
+                request.name().trim(),
+                slug,
+                normalizeDescription(request.description()),
+                normalizeImageUrl(request.imageUrl()));
 
         List<ProductSku> toRemove = product.getSkus().stream()
                 .filter(sku -> !requestedIds.contains(sku.getId()))
@@ -216,6 +226,17 @@ public class CatalogService {
             return null;
         }
         return description.trim();
+    }
+
+    private String normalizeImageUrl(String imageUrl) {
+        if (!StringUtils.hasText(imageUrl)) {
+            return null;
+        }
+        String normalized = imageUrl.trim();
+        if (!normalized.startsWith("/images/") && !normalized.startsWith("https://")) {
+            throw ApiException.badRequest("INVALID_IMAGE_URL", "商品图片地址仅支持站内 /images/ 路径或 HTTPS 地址");
+        }
+        return normalized;
     }
 
     private record NormalizedSku(Long id, String skuCode, String specLabel, long priceCents, Boolean enabled) {

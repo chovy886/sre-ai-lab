@@ -17,3 +17,5 @@
 若用户选择学习集群面板，可以在 Grafana Explore 里从[按 Pod 看内存](docs/learning/09-kubelet-cadvisor.md)开始。扩展采集范围时再复核 S3 的内存和磁盘余量。
 
 电商后端已确定采用 Java。`AIOPS-SHOP-001` / Agent1 / `REVIEW`：商品模块首轮贯通已交付至 [applications/shop/](applications/shop/README.md)（Spring Boot 3.5.16 + Flyway + MySQL、Vue 3 商城与运营双入口、Compose）。本机已通过后端 5 个测试、前端类型检查与构建、临时 MySQL 8.0.28 空库迁移及上架/展示/重启持久化验证。用户已确认改用空闲且独立的 S4 做 Docker Compose 验收，并选择云安全组受控直连：`AIOPS-SHOP-002` / Agent2 / `IN_PROGRESS`，完整步骤见 [S4 验收交接](aiops/handoffs/2026-12-18-AIOPS-SHOP-002-s4-compose.md)。Agent1 已完成应用侧 S4 适配（Dockerfile 国内构建源、Compose 内存上限与日志轮转）并新增 `SHOP_HTTP_BIND_ADDRESS` 参数：默认回环，只有 S4 本地 `.env` 临时设 `0.0.0.0`；MySQL 与后端始终不对外。应用与台账已随用户授权提交推送，待用户拉取并在 S4/安全组执行验收，通过后可结案；临时明文 HTTP 入口验收后必须关闭。Agent2 可在应用上线后接入 JVM、HTTP 与业务指标。[电商建设方案](docs/COMMERCE_PLAN.md)
+
+2026-12-21 演示目录追加：V3 将商城扩充为 8 个品类、27 个已上架商品、59 个启用规格，商品均有中文描述和本地 WebP 图片；后台可编辑可选图片，商城改为图文首页。Maven 6 个测试、前端生产构建、MySQL 8.0.28 V2→V3 升级和 Vite 预览静态/API 链路通过；computer-use 浏览器截图被 Escape 中断，未完成像素级视觉与移动端检查。本次变更已按用户授权提交推送；S4 拉取后应包含新增 V3 与 `frontend/public/images/products/`，并在本地 `.env` 配置前端绑定后启动 Compose。

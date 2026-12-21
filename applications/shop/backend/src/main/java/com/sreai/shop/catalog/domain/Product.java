@@ -42,6 +42,9 @@ public class Product {
     @Column(length = 5000)
     private String description;
 
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private ProductStatus status = ProductStatus.DRAFT;
@@ -61,18 +64,20 @@ public class Product {
     protected Product() {
     }
 
-    public Product(Category category, String name, String slug, String description) {
+    public Product(Category category, String name, String slug, String description, String imageUrl) {
         this.category = category;
         this.name = name;
         this.slug = slug;
         this.description = description;
+        this.imageUrl = imageUrl;
     }
 
-    public void updateDetails(Category category, String name, String slug, String description) {
+    public void updateDetails(Category category, String name, String slug, String description, String imageUrl) {
         this.category = category;
         this.name = name;
         this.slug = slug;
         this.description = description;
+        this.imageUrl = imageUrl;
     }
 
     public void addSku(ProductSku sku) {
@@ -129,6 +134,10 @@ public class Product {
 
     public String getDescription() {
         return description;
+    }
+
+    public String getImageUrl() {
+        return imageUrl;
     }
 
     public ProductStatus getStatus() {

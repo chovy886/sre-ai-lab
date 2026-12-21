@@ -52,6 +52,7 @@ class PersistenceRestartTest {
                     "重启持久化验证商品",
                     "restart-proof-product",
                     "第一次启动时创建并上架",
+                    null,
                     List.of(new SkuRequest(null, "RESTART-1", "标准版", 12900L, true))));
             productId = created.id();
             catalogService.publishProduct(productId);
@@ -60,12 +61,12 @@ class PersistenceRestartTest {
         try (ConfigurableApplicationContext second = start(args)) {
             StoreCatalogService storeCatalogService = second.getBean(StoreCatalogService.class);
             List<StoreProductCard> products = storeCatalogService.listProducts(null);
-            assertThat(products).hasSize(1);
-            StoreProductCard card = products.getFirst();
-            assertThat(card.id()).isEqualTo(productId);
-            assertThat(card.slug()).isEqualTo("restart-proof-product");
-            assertThat(card.minPriceCents()).isEqualTo(12900L);
-            assertThat(card.skuCount()).isEqualTo(1);
+            assertThat(products).anySatisfy(card -> {
+                assertThat(card.id()).isEqualTo(productId);
+                assertThat(card.slug()).isEqualTo("restart-proof-product");
+                assertThat(card.minPriceCents()).isEqualTo(12900L);
+                assertThat(card.skuCount()).isEqualTo(1);
+            });
             assertThat(storeCatalogService.getProduct("restart-proof-product").skus())
                     .extracting(sku -> sku.specLabel())
                     .containsExactly("标准版");

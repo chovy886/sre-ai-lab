@@ -7,10 +7,10 @@
 | 能力 | 说明 |
 | --- | --- |
 | 运营后台登录 | Spring Security 会话登录（HttpOnly Cookie + CSRF 双提交令牌）；管理员账号由环境变量注入内存，不落库、不进仓库 |
-| 分类管理 | Flyway 种子分类（数码影音 / 家居生活 / 服饰配件），运营可新增分类 |
-| 商品与规格 | 新建、编辑商品；多规格（规格名称、SKU 编码、价格、启用状态）；上架 / 下架 |
-| 商城前台 | 分类筛选、已上架商品列表、商品详情与启用规格价格；草稿和已停用规格不展示 |
-| 持久化与迁移 | MySQL + Flyway（`V1__init_catalog.sql` 建表、`V2__seed_categories.sql` 种子数据），应用重启后数据保留 |
+| 分类管理 | Flyway 初始数据包含 8 个生活品类：数码影音 / 家居生活 / 服饰配件 / 美妆个护 / 食品饮料 / 运动户外 / 母婴玩具 / 图书文创；运营可新增分类 |
+| 商品与规格 | 新建、编辑商品与可选图片；多规格（规格名称、SKU 编码、价格、启用状态）；上架 / 下架 |
+| 演示商城 | 27 个已上架演示商品、59 个启用规格、8 个品类；分类筛选、图文商品卡片、详情弹层与多规格价格；草稿和已停用规格不展示 |
+| 持久化与迁移 | MySQL + Flyway（`V1` 建表、`V2` 初始分类、`V3` 增加商品图片并写入演示目录），应用重启后数据保留 |
 | 可观测性基础 | Actuator `/actuator/health`、`/actuator/prometheus`；请求 ID（`X-Request-Id`）响应头与日志 MDC |
 
 本阶段不包含：买家账号、购物车、订单、库存预留、支付、履约、售后、Redis、RabbitMQ、Kubernetes 清单。这些按[电商建设方案](../../docs/COMMERCE_PLAN.md)在后续阶段交付。
@@ -28,7 +28,7 @@ applications/shop/
 ├── compose.yaml            # mysql + backend + frontend 本机一键启动
 ├── .env.example            # 本机演示环境变量模板（复制为 .env 使用）
 ├── backend/                # Spring Boot 后端、Flyway 迁移、测试、Dockerfile
-└── frontend/               # Vue 双入口（index.html 商城、admin.html 运营后台）、Nginx、Dockerfile
+└── frontend/               # Vue 双入口、Nginx、Dockerfile、public/images/products 本地演示图片
 ```
 
 ## 快速开始（Docker Compose）
@@ -68,9 +68,9 @@ Dockerfile 构建默认使用国内源（Maven：`https://maven.aliyun.com/repos
 
 ### 集中验收步骤
 
-1. 空库初始化：首次 `docker compose up` 会创建 MySQL 数据卷 `shop-mysql-data` 与数据库 `shop`；后端启动时 Flyway 自动执行 `V1`、`V2`。`docker compose logs backend` 应出现 `Successfully applied 2 migrations`。
-2. 运营上架：打开运营后台登录 → 填写商品名称、商品标识（如 `aurora-x1`）、选择分类、填写一个规格（规格名称、SKU 编码、价格）→ 点击「创建商品」得到草稿 → 在右侧商品列表点击「上架」。
-3. 商城展示：打开商城前台刷新，应看到该商品卡片与价格；点击「查看规格」应展示已启用规格及其价格。此时草稿商品与停用规格不可见。
+1. 空库初始化：首次 `docker compose up` 会创建 MySQL 数据卷 `shop-mysql-data` 与数据库 `shop`；后端启动时 Flyway 自动执行 `V1`、`V2`、`V3`。`docker compose logs backend` 应出现 `Successfully applied 3 migrations`。商城初始应有 8 个品类、27 个已上架商品；每个商品至少有 2 个启用规格并带本地 WebP 图片。
+2. 运营上架：打开运营后台登录 → 填写商品名称、商品标识（如 `aurora-x1`）、选择分类、填写一个规格（规格名称、SKU 编码、价格），可选填 `/images/` 站内图片路径或 HTTPS 图片地址 → 点击「创建商品」得到草稿 → 在右侧商品列表点击「上架」。
+3. 商城展示：打开商城前台刷新，应看到原有演示目录和新建商品卡片；在「数码影音」中可查看「星云 Studio 头戴式降噪耳机」的图片、描述与 3 个规格价格。新建草稿与停用规格不应展示。
 4. 重启持久化：执行 `docker compose restart backend`（或 `docker compose down` 后再 `docker compose up -d`，不要加 `-v`）→ 刷新商城，商品、规格与状态仍在。
 5. 可选回归：在运营后台「编辑」商品停用全部规格并尝试保存，已上架商品会被拒绝（`PRODUCT_NOT_PUBLISHABLE`）；「下架」后商城不再展示。
 
@@ -153,7 +153,7 @@ Compose 额外使用 `SHOP_DB_NAME`、`SHOP_DB_ROOT_PASSWORD`、`SHOP_MYSQL_PORT
 ## 测试与构建
 
 ```powershell
-# 后端：5 个测试（4 个 MockMvc 集成流程 + 1 个文件库重启持久化）
+# 后端：6 个测试（4 个 MockMvc 集成流程 + 1 个文件库重启持久化 + 1 个演示目录）
 cd backend
 mvn test
 
@@ -170,6 +170,14 @@ npm run build
 - 全部规格停用时禁止上架；已上架商品更新后无启用规格会被拒绝并回滚；停用规格不出现在商城详情。
 - 分类新增与重复校验、`X-Request-Id` 透传/校验与错误体请求 ID。
 - `PersistenceRestartTest`：两次启动 Spring 应用连接同一文件数据库，第一次创建并上架的商品在第二次启动后仍可从商城读取。
+- `SeedCatalogIntegrationTest`：V3 后商城有 8 个品类和 27 个已上架商品，全部包含图片、描述与至少 2 个启用规格；分类筛选、价格区间和单商品规格接口均可读取。
+
+## 演示数据与图片
+
+- `V3__enrich_demo_catalog.sql` 以固定商品标识和 SKU 编码写入 27 个虚构商品，覆盖数码、家居、服饰、美妆、食品、运动、玩具和图书；价格为人民币分。
+- 旧 V2 数据卷升级时会保留已有商品并追加演示目录；全新数据库会直接执行 V1～V3。已通过 MySQL 8.0.28 的 V2→V3 升级和 H2 测试验证。
+- 27 张商品图位于 `frontend/public/images/products/`，Vite 构建后位于 `/images/products/`，运行时不依赖外部图床。图片来源、Unsplash License 与“仅作展示、不代表品牌合作或背书”的说明见该目录的 [CREDITS.md](frontend/public/images/products/CREDITS.md)。
+- 后台商品图片字段可选，支持站内 `/images/...` 路径或 HTTPS 地址；未配置图片的商品显示图形占位，不影响上架和规格功能。
 
 ## 安全说明
 

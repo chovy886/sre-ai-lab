@@ -43,6 +43,7 @@ const form = reactive({
   name: '',
   slug: '',
   description: '',
+  imageUrl: '',
   skus: [newSku()] as SkuDraft[],
 })
 
@@ -118,6 +119,7 @@ function resetForm() {
   form.name = ''
   form.slug = ''
   form.description = ''
+  form.imageUrl = ''
   form.categoryId = categories.value[0]?.id ?? ''
   form.skus = [newSku()]
   formError.value = ''
@@ -160,6 +162,7 @@ function buildPayload(): ProductPayload | null {
     name: form.name.trim(),
     slug: form.slug.trim(),
     description: form.description.trim() || null,
+    imageUrl: form.imageUrl.trim() || null,
     skus,
   }
 }
@@ -193,6 +196,7 @@ function startEdit(product: AdminProduct) {
   form.name = product.name
   form.slug = product.slug
   form.description = product.description ?? ''
+  form.imageUrl = product.imageUrl ?? ''
   form.skus = product.skus.map((sku) => {
     draftKey += 1
     return {
@@ -379,6 +383,17 @@ onMounted(async () => {
               <textarea v-model="form.description" rows="3" maxlength="5000" placeholder="展示在商城详情中的说明"></textarea>
             </label>
 
+            <label class="field">
+              <span>商品图片地址（可选）</span>
+              <input
+                v-model="form.imageUrl"
+                maxlength="500"
+                placeholder="/images/products/example.webp 或 https://..."
+              />
+              <small class="field-hint">支持站内 /images/ 路径或 HTTPS 图片地址；留空时商城显示图形占位。</small>
+            </label>
+            <img v-if="form.imageUrl" class="form-image-preview" :src="form.imageUrl" alt="商品图片预览" />
+
             <div class="sku-editor">
               <div class="sku-editor__head">
                 <h2>商品规格</h2>
@@ -460,6 +475,13 @@ onMounted(async () => {
 
             <ul v-else class="product-list">
               <li v-for="product in products" :key="product.id" class="product-row">
+                <img
+                  v-if="product.imageUrl"
+                  class="product-row__thumb"
+                  :src="product.imageUrl"
+                  :alt="`${product.name} 缩略图`"
+                  loading="lazy"
+                />
                 <div class="product-row__main">
                   <div class="product-row__title">
                     <strong>{{ product.name }}</strong>

@@ -50,6 +50,7 @@ public final class CatalogDtos {
             @Pattern(regexp = "[a-z0-9]+(?:-[a-z0-9]+)*", message = "商品标识仅支持小写字母、数字和连字符")
             String slug,
             @Size(max = 5000, message = "商品描述不超过 5000 个字符") String description,
+            @Size(max = 500, message = "商品图片地址不超过 500 个字符") String imageUrl,
             @Valid
             @NotEmpty(message = "至少需要一个商品规格")
             @Size(max = 50, message = "单个商品最多 50 个规格")
@@ -64,6 +65,7 @@ public final class CatalogDtos {
             String name,
             String slug,
             String description,
+            String imageUrl,
             String status,
             Long categoryId,
             String categoryName,
@@ -84,6 +86,8 @@ public final class CatalogDtos {
             Long id,
             String name,
             String slug,
+            String description,
+            String imageUrl,
             String categoryName,
             String categorySlug,
             long minPriceCents,
@@ -97,6 +101,7 @@ public final class CatalogDtos {
             String name,
             String slug,
             String description,
+            String imageUrl,
             String categoryName,
             String categorySlug,
             Instant publishedAt,

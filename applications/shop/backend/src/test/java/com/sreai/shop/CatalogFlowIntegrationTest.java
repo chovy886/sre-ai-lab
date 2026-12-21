@@ -117,6 +117,7 @@ class CatalogFlowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("极光手机 X1"))
                 .andExpect(jsonPath("$.description").value("首款演示商品"))
+                .andExpect(jsonPath("$.imageUrl").value("/images/products/demo.webp"))
                 .andExpect(jsonPath("$.skus[0].specLabel").value("曜石黑 / 256GB"))
                 .andExpect(jsonPath("$.skus[0].priceCents").value(399900));
 
@@ -365,6 +366,7 @@ class CatalogFlowIntegrationTest {
                                boolean enabled) {
         return """
                 {"categoryId": %d, "name": "%s", "slug": "%s", "description": "首款演示商品",
+                 "imageUrl": "/images/products/demo.webp",
                  "skus": [{"skuCode": "%s", "specLabel": "%s", "priceCents": %d, "enabled": %s}]}
                 """.formatted(digitalCategoryId, name, slug, skuCode, specLabel, priceCents, enabled);
     }

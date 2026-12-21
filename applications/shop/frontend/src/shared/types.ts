@@ -29,6 +29,7 @@ export interface AdminProduct {
   name: string
   slug: string
   description: string | null
+  imageUrl: string | null
   status: 'DRAFT' | 'PUBLISHED'
   categoryId: number
   categoryName: string
@@ -43,6 +44,8 @@ export interface StoreProductCard {
   id: number
   name: string
   slug: string
+  description: string | null
+  imageUrl: string | null
   categoryName: string
   categorySlug: string
   minPriceCents: number
@@ -62,6 +65,7 @@ export interface StoreProductDetail {
   name: string
   slug: string
   description: string | null
+  imageUrl: string | null
   categoryName: string
   categorySlug: string
   publishedAt: string
@@ -81,6 +85,7 @@ export interface ProductPayload {
   name: string
   slug: string
   description: string | null
+  imageUrl: string | null
   skus: SkuPayload[]
 }
 

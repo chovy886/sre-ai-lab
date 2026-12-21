@@ -8,7 +8,7 @@
 
 ## 前置条件（必须先满足）
 
-1. 用户已明确“更新所有进展，并 push”，由 Agent1 统一检查、提交并推送 `applications/shop/` 与台账变更；S4 拉取后应确认工作区干净且包含前端绑定参数化提交。不要手工拷贝代码到 S4，避免与仓库漂移。
+1. 首轮应用交付与 2026-12-21 新增的 V3 演示目录、27 张图片、图文商城及前端绑定参数均已按用户授权提交推送。S4 部署前从仓库拉取 `main`，确认工作区干净且代码包含 `applications/shop/backend/src/main/resources/db/migration/V3__enrich_demo_catalog.sql`、`applications/shop/frontend/public/images/products/` 和 `applications/shop/compose.yaml` 的 `SHOP_HTTP_BIND_ADDRESS` 参数。不要手工拷贝代码到 S4，避免与仓库漂移。
 2. S4 上具备拉取私有仓库的 git 凭据（SSH Key 或 HTTPS 令牌），由你在 S4 本地保管，不写入仓库。
 3. 你能够访问 S4 所属云的实例安全组控制台，并知道当前访问者电脑的公网出口 IP；云安全组规则以 `<YOUR_PUBLIC_IP>/32` 占位，真实 IP 只在控制台填写、不回传。浏览器直连不需要 SSH 隧道。
 
@@ -91,17 +91,24 @@ docker info | grep -A3 -i 'Registry Mirrors'
 ```bash
 set -euo pipefail
 install -d -m 755 /opt
-cd /opt
-git clone <REPO_URL> sre-ai-lab 2>/dev/null || (cd /opt/sre-ai-lab && git pull --ff-only)
-cd /opt/sre-ai-lab
+if [ -d /opt/sre-ai-lab/.git ]; then
+  cd /opt/sre-ai-lab
+  git pull --ff-only
+else
+  git clone <REPO_URL> /opt/sre-ai-lab
+  cd /opt/sre-ai-lab
+fi
 git branch --show-current && git log --oneline -1
+git status --short --branch
 cd applications/shop
 test -f compose.yaml && test -f backend/Dockerfile && test -f frontend/Dockerfile
-cp .env.example .env
-chmod 600 .env
+if [ ! -f .env ]; then
+  cp .env.example .env
+  chmod 600 .env
+fi
 ```
 
-编辑 `/opt/sre-ai-lab/applications/shop/.env`，把三个示例口令替换为本地生成的强口令（`SHOP_ADMIN_PASSWORD` 至少 8 个字符），并仅为本次临时验收增加前端绑定：
+首次部署时编辑 `/opt/sre-ai-lab/applications/shop/.env`，把三个示例口令替换为本地生成的强口令（`SHOP_ADMIN_PASSWORD` 至少 8 个字符）；已有 `.env` 时保留原文件并只核对或补充配置。仅为本次临时验收增加前端绑定：
 
 ```bash
 openssl rand -hex 16   # 需要三个：SHOP_DB_PASSWORD、SHOP_DB_ROOT_PASSWORD、SHOP_ADMIN_PASSWORD
@@ -133,7 +140,7 @@ docker compose ps
 
 首次构建需拉取基础镜像并从国内源下载 Maven/npm 依赖，预计数分钟。失败时回传 `docker compose build <服务名>` 的最后 20 行错误（脱敏），不要盲目重跑多遍。
 
-预期：`mysql` 为 `healthy`，`backend` 与 `frontend` 为 `Up`；`docker compose logs --tail=80 backend` 出现 `Successfully applied 2 migrations` 与 `Started ShopApplication`。
+预期：`mysql` 为 `healthy`，`backend` 与 `frontend` 为 `Up`；`docker compose logs --tail=80 backend` 出现 `Successfully applied 3 migrations` 与 `Started ShopApplication`。
 
 ### 4. S4 本机服务端自检（S4，root）
 
@@ -143,12 +150,12 @@ set -euo pipefail
 echo '--- ps ---'; docker compose ps
 echo '--- health ---'; curl -fsS http://127.0.0.1:8080/actuator/health; echo
 echo '--- categories ---'; curl -fsS http://127.0.0.1:8088/api/store/categories; echo
-echo '--- products (首次应为空) ---'; curl -fsS http://127.0.0.1:8088/api/store/products; echo
+echo '--- products (首次应为 27 个) ---'; curl -fsS http://127.0.0.1:8088/api/store/products; echo
 echo '--- listen ---'; ss -lntp | grep -E ':(3306|8080|8088)\b'
 echo '--- mem ---'; free -m; docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.MemPerc}}'
 ```
 
-预期：健康返回 `UP`；分类返回 3 个种子分类（数码影音/家居生活/服饰配件）；商品列表为 `[]`；`3306`、`8080` 仅监听 `127.0.0.1`，`8088` 按本次 `.env` 配置监听 `0.0.0.0`。若 `8088` 仍只显示 `127.0.0.1`，先执行 `docker compose config --quiet && docker compose up -d --force-recreate --no-deps frontend`，不要先扩大安全组来源。
+预期：健康返回 `UP`；分类返回 8 个种子分类（数码影音、家居生活、服饰配件、美妆个护、食品饮料、运动户外、母婴玩具、图书文创）；商品列表为 27 个带本地图片和描述的已上架演示商品，59 个启用规格，首项为「星云 Studio 头戴式降噪耳机」；`3306`、`8080` 仅监听 `127.0.0.1`，`8088` 按本次 `.env` 配置监听 `0.0.0.0`。若 `8088` 仍只显示 `127.0.0.1`，先执行 `docker compose config --quiet && docker compose up -d --force-recreate --no-deps frontend`，不要先扩大安全组来源。
 
 ### 5. 云安全组放行与浏览器直连验收
 
@@ -217,8 +224,8 @@ docker compose up -d
 - S4 第 0 步关键值：`free -m` 的 available、`/` 可用空间、OS 版本；
 - Docker 与 Compose 版本（`docker version` 前两行、`docker compose version`）、`Registry Mirrors` 是否显示；
 - `docker compose ps` 三服务状态；
-- backend 日志中 `Successfully applied 2 migrations`、`Started ShopApplication` 是否出现；
-- `/actuator/health` 的 `status`、分类数量（3）、初始商品列表是否为 `[]`、`ss -lntp` 中 `3306/8080` 是否仅 `127.0.0.1` 且 `8088` 为 `0.0.0.0`；
+- backend 日志中 `Successfully applied 3 migrations`、`Started ShopApplication` 是否出现；
+- `/actuator/health` 的 `status`、分类数量（8）、初始商品数量（27）与规格数量（59）、商品图片是否加载、`ss -lntp` 中 `3306/8080` 是否仅 `127.0.0.1` 且 `8088` 为 `0.0.0.0`；
 - 云安全组是否只新增 TCP `8088` 且来源为你的 `/32`；`3306/8080/5173` 未开放；若启用了 `firewalld`，其规则是否同样仅限该来源；
 - 浏览器：直连 `http://<S4_PUBLIC_IP>:8088/` 与 `/admin.html`（不使用 SSH 隧道），能否登录、创建草稿/上架/商城展示（价格 3999.00）/查看规格（曜石黑 / 256GB）是否通过；
 - `docker compose restart backend`（以及可选 down/up）刷新后商品是否仍在。
