@@ -8,6 +8,15 @@ import com.sreai.shop.catalog.web.CatalogDtos.AdminProductResponse;
 import com.sreai.shop.catalog.web.CatalogDtos.ProductRequest;
 import com.sreai.shop.catalog.web.CatalogDtos.SkuRequest;
 import com.sreai.shop.catalog.web.CatalogDtos.StoreProductCard;
+import com.sreai.shop.cart.service.CartService;
+import com.sreai.shop.cart.web.CartDtos.CartMutationRequest;
+import com.sreai.shop.customer.domain.CustomerAccount;
+import com.sreai.shop.customer.repository.CustomerAccountRepository;
+import com.sreai.shop.customer.service.CustomerAddressService;
+import com.sreai.shop.customer.service.CustomerAuthService;
+import com.sreai.shop.customer.web.CustomerDtos.AddressRequest;
+import com.sreai.shop.inventory.service.InventoryService;
+import com.sreai.shop.inventory.web.InventoryDtos.InventoryAdjustmentRequest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
@@ -40,6 +49,9 @@ class PersistenceRestartTest {
         };
 
         long productId;
+        long skuId;
+        long customerId;
+        long addressId;
         try (ConfigurableApplicationContext first = start(args)) {
             CatalogService catalogService = first.getBean(CatalogService.class);
             Category digital = first.getBean(CategoryRepository.class)
@@ -55,7 +67,28 @@ class PersistenceRestartTest {
                     null,
                     List.of(new SkuRequest(null, "RESTART-1", "标准版", 12900L, true))));
             productId = created.id();
+            skuId = created.skus().getFirst().id();
             catalogService.publishProduct(productId);
+
+            first.getBean(InventoryService.class).adjust(
+                    skuId,
+                    new InventoryAdjustmentRequest("restart-stock-001", 7, "重启持久化入库"),
+                    "env-admin");
+
+            CustomerAuthService.CustomerIdentity identity = first.getBean(CustomerAuthService.class)
+                    .register("restart-buyer", "restart-buyer-password");
+            customerId = identity.id();
+            addressId = first.getBean(CustomerAddressService.class).create(
+                    customerId,
+                    new AddressRequest(
+                            "重启买家",
+                            "13800000000",
+                            "上海市",
+                            "上海市",
+                            "浦东新区",
+                            "持久化路 1 号",
+                            null)).id();
+            first.getBean(CartService.class).addItem(customerId, new CartMutationRequest(skuId, 2));
         }
 
         try (ConfigurableApplicationContext second = start(args)) {
@@ -70,6 +103,37 @@ class PersistenceRestartTest {
             assertThat(storeCatalogService.getProduct("restart-proof-product").skus())
                     .extracting(sku -> sku.specLabel())
                     .containsExactly("标准版");
+            assertThat(storeCatalogService.getProduct("restart-proof-product").skus().getFirst().availableStock())
+                    .isEqualTo(7);
+
+            CustomerAccount retainedAccount = second.getBean(CustomerAccountRepository.class)
+                    .findById(customerId)
+                    .orElseThrow();
+            assertThat(retainedAccount.getUsername()).isEqualTo("restart-buyer");
+            assertThat(retainedAccount.getPasswordHash()).isNotEqualTo("restart-buyer-password").startsWith("$2");
+
+            assertThat(second.getBean(CustomerAddressService.class).list(customerId))
+                    .singleElement()
+                    .satisfies(address -> {
+                        assertThat(address.id()).isEqualTo(addressId);
+                        assertThat(address.recipientName()).isEqualTo("重启买家");
+                    });
+            assertThat(second.getBean(CartService.class).getCart(customerId))
+                    .satisfies(cart -> {
+                        assertThat(cart.totalQuantity()).isEqualTo(2);
+                        assertThat(cart.items()).singleElement().satisfies(item -> {
+                            assertThat(item.skuId()).isEqualTo(skuId);
+                            assertThat(item.quantity()).isEqualTo(2);
+                            assertThat(item.availableStock()).isEqualTo(7);
+                        });
+                    });
+            assertThat(second.getBean(InventoryService.class).listInventory())
+                    .filteredOn(row -> row.skuId().equals(skuId))
+                    .singleElement()
+                    .satisfies(row -> {
+                        assertThat(row.available()).isEqualTo(7);
+                        assertThat(row.reserved()).isZero();
+                    });
         }
     }
 

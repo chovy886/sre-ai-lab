@@ -1,6 +1,8 @@
 # SRE AI Lab 当前交接
 
-从[全局进度](GLOBAL_STATUS.md)和[项目任务表](aiops/TASKS.md)找到用户本次目标。`AIOPS-010` 与 `AIOPS-011` 均由 Agent2 验收为 `DONE`；当前 Agent2 活动任务为 `AIOPS-SHOP-002`（S4 电商验收环境，`IN_PROGRESS`）。
+用户要求 Agent1 继续按交易架构开发。`AIOPS-SHOP-003` 已实现并处于 `REVIEW`；`AIOPS-SHOP-004`（订单、库存预留与模拟支付，Agent1）已交付本地验证并转为 `REVIEW`，沿用并保留 003 的全部未提交修改。004 已覆盖报价、下单、最后一件并发、幂等、支付/取消竞争及超时补偿；下一步由用户在 S4 拉取后用 Compose MySQL 8.4 与真实浏览器集中验收。完整写集与证据见[开发交接](aiops/handoffs/commerce-core-agent1.md)。
+
+从[全局进度](GLOBAL_STATUS.md)和[项目任务表](aiops/TASKS.md)找到用户本次目标。`AIOPS-010` 与 `AIOPS-011` 均由 Agent2 验收为 `DONE`；当前 Agent2 活动任务为 `AIOPS-SHOP-002`（S4 电商验收环境，`REVIEW`），用户确认已完成验收且应用能够正常启动。
 
 ## 已验证的起点
 
@@ -12,10 +14,10 @@
 
 ## 下一次交流
 
-当前优先推进 `AIOPS-SHOP-002`：用户手动在空闲且独立的 S4 上安装 Docker、拉取已推送代码、准备本地 `.env` 并运行 Compose；验收浏览器不使用 SSH 隧道，而是只对访问者公网 IP `/32` 放行云安全组 TCP `8088` 后直连。Agent1 已完成应用侧参数化与文档更新，Agent2 按[S4 交接](aiops/handoffs/2026-12-18-AIOPS-SHOP-002-s4-compose.md)指导，用户执行并回传脱敏摘要。验收后先删除公网规则并恢复前端回环绑定，再决定保留或回滚容器。`AIOPS-011` 已结案；后续若继续告警建设，可另立任务设计 Node、Pod、Deployment 异常规则与 Alertmanager 链路，业务指标仍待电商部署后接入。开始前按[工作流](.ai/WORKFLOW.md)登记唯一 Owner 与写集；用户手动执行，回传脱敏摘要。
+`AIOPS-SHOP-002` 已收到用户验收通过确认，当前为 `REVIEW`。下一步只确认收尾安全状态：临时 TCP `8088` 公网规则已删除、`SHOP_HTTP_BIND_ADDRESS` 已恢复 `127.0.0.1`、容器是保留仅供本机使用还是已 `docker compose down`，并补记 S4 的 OS、内存、磁盘与 Docker/Compose 版本；确认后结案。`AIOPS-011` 已结案；后续可另立任务设计告警规则与 Alertmanager，或接入电商业务指标。开始前按[工作流](.ai/WORKFLOW.md)登记唯一 Owner 与写集；用户手动执行，回传脱敏摘要。
 
 若用户选择学习集群面板，可以在 Grafana Explore 里从[按 Pod 看内存](docs/learning/09-kubelet-cadvisor.md)开始。扩展采集范围时再复核 S3 的内存和磁盘余量。
 
-电商后端已确定采用 Java。`AIOPS-SHOP-001` / Agent1 / `REVIEW`：商品模块首轮贯通已交付至 [applications/shop/](applications/shop/README.md)（Spring Boot 3.5.16 + Flyway + MySQL、Vue 3 商城与运营双入口、Compose）。本机已通过后端 5 个测试、前端类型检查与构建、临时 MySQL 8.0.28 空库迁移及上架/展示/重启持久化验证。用户已确认改用空闲且独立的 S4 做 Docker Compose 验收，并选择云安全组受控直连：`AIOPS-SHOP-002` / Agent2 / `IN_PROGRESS`，完整步骤见 [S4 验收交接](aiops/handoffs/2026-12-18-AIOPS-SHOP-002-s4-compose.md)。Agent1 已完成应用侧 S4 适配（Dockerfile 国内构建源、Compose 内存上限与日志轮转）并新增 `SHOP_HTTP_BIND_ADDRESS` 参数：默认回环，只有 S4 本地 `.env` 临时设 `0.0.0.0`；MySQL 与后端始终不对外。应用与台账已随用户授权提交推送，待用户拉取并在 S4/安全组执行验收，通过后可结案；临时明文 HTTP 入口验收后必须关闭。Agent2 可在应用上线后接入 JVM、HTTP 与业务指标。[电商建设方案](docs/COMMERCE_PLAN.md)
+电商后端已确定采用 Java。`AIOPS-SHOP-001` / Agent1 / `REVIEW`：商品模块首轮贯通已交付至 [applications/shop/](applications/shop/README.md)（Spring Boot 3.5.16 + Flyway + MySQL、Vue 3 商城与运营双入口、Compose）。本机已通过后端测试、前端类型检查与构建、临时 MySQL 8.0.28 空库/升级及重启持久化验证。`AIOPS-SHOP-002` / Agent2 / `REVIEW`：用户已确认 S4 Docker Compose 验收完成且应用能够正常启动，待确认临时 TCP `8088` 公网规则已删除、`SHOP_HTTP_BIND_ADDRESS` 已恢复回环及容器保留策略后结案，步骤见 [S4 验收交接](aiops/handoffs/2026-12-18-AIOPS-SHOP-002-s4-compose.md)。[电商建设方案](docs/COMMERCE_PLAN.md)
 
 2026-12-21 演示目录追加：V3 将商城扩充为 8 个品类、27 个已上架商品、59 个启用规格，商品均有中文描述和本地 WebP 图片；后台可编辑可选图片，商城改为图文首页。Maven 6 个测试、前端生产构建、MySQL 8.0.28 V2→V3 升级和 Vite 预览静态/API 链路通过；computer-use 浏览器截图被 Escape 中断，未完成像素级视觉与移动端检查。本次变更已按用户授权提交推送；S4 拉取后应包含新增 V3 与 `frontend/public/images/products/`，并在本地 `.env` 配置前端绑定后启动 Compose。

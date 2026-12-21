@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { adminApi, ApiError } from '../shared/api'
 import { errorMessage } from '../shared/format'
-import type { AdminProduct, AdminSession, Category, ProductPayload } from '../shared/types'
+import type { AdminProduct, AdminSession, Category, InventoryRow, ProductPayload, ShopOrder } from '../shared/types'
 
 interface SkuDraft {
   key: number
@@ -11,6 +11,12 @@ interface SkuDraft {
   specLabel: string
   priceYuan: string
   enabled: boolean
+}
+
+interface StockDraft {
+  requestNo: string
+  quantityDelta: string
+  reason: string
 }
 
 let draftKey = 0
@@ -51,13 +57,32 @@ const categoryDraft = reactive({ name: '', slug: '' })
 const categorySaving = ref(false)
 const categoryError = ref('')
 
+const inventory = ref<InventoryRow[]>([])
+const inventorySearch = ref('')
+const inventoryBusySku = ref<number | null>(null)
+const stockDrafts = reactive<Record<number, StockDraft>>({})
+const orders = ref<ShopOrder[]>([])
+const selectedOrder = ref<ShopOrder | null>(null)
+const ordersLoading = ref(false)
+const ordersError = ref('')
+const filteredInventory = computed(() => {
+  const keyword = inventorySearch.value.trim().toLowerCase()
+  if (!keyword) return inventory.value
+  return inventory.value.filter((row) =>
+    [row.productName, row.skuCode, row.specLabel].some((value) => value.toLowerCase().includes(keyword)),
+  )
+})
+
 function notify(kind: 'success' | 'error', text: string) {
   noticeKind.value = kind
   notice.value = text
 }
 
 function handleAuthError(error: unknown): boolean {
-  if (error instanceof ApiError && error.status === 401) {
+  if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+    if (error.status === 403 || session.value) {
+      authError.value = '当前会话不是运营管理员，请在这里使用 ADMIN 账号重新登录。'
+    }
     session.value = null
     return true
   }
@@ -68,12 +93,19 @@ async function loadWorkspace() {
   listLoading.value = true
   listError.value = ''
   try {
-    const [categoryList, productList] = await Promise.all([
+    const [categoryList, productList, inventoryList, orderPage] = await Promise.all([
       adminApi.listCategories(),
       adminApi.listProducts(),
+      adminApi.listInventory(),
+      adminApi.listOrders(0, 50),
     ])
     categories.value = categoryList
     products.value = productList
+    applyInventory(inventoryList)
+    orders.value = orderPage.items
+    if (selectedOrder.value) {
+      selectedOrder.value = orderPage.items.find((order) => order.id === selectedOrder.value?.id) ?? null
+    }
     if (form.categoryId === '' || !categoryList.some((item) => item.id === form.categoryId)) {
       form.categoryId = categoryList[0]?.id ?? ''
     }
@@ -83,6 +115,108 @@ async function loadWorkspace() {
     }
   } finally {
     listLoading.value = false
+  }
+}
+
+async function loadOrders() {
+  ordersLoading.value = true
+  ordersError.value = ''
+  try {
+    const page = await adminApi.listOrders(0, 50)
+    orders.value = page.items
+    if (selectedOrder.value) {
+      selectedOrder.value = page.items.find((order) => order.id === selectedOrder.value?.id) ?? null
+    }
+  } catch (error) {
+    if (!handleAuthError(error)) ordersError.value = errorMessage(error)
+  } finally {
+    ordersLoading.value = false
+  }
+}
+
+async function viewOrder(order: ShopOrder) {
+  ordersError.value = ''
+  try {
+    selectedOrder.value = await adminApi.getOrder(order.id)
+  } catch (error) {
+    if (!handleAuthError(error)) ordersError.value = errorMessage(error)
+  }
+}
+
+function statusLabel(status: ShopOrder['status']): string {
+  return {
+    PENDING_PAYMENT: '待支付',
+    PAID: '已支付',
+    CANCELLED: '已取消',
+    SHIPPED: '已发货',
+    COMPLETED: '已完成',
+    REFUNDED: '已退款',
+  }[status]
+}
+
+function newStockRequestNo(): string {
+  const randomPart =
+    typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+  return `stock-${randomPart}`
+}
+
+function newStockDraft(): StockDraft {
+  return { requestNo: newStockRequestNo(), quantityDelta: '', reason: '' }
+}
+
+function applyInventory(rows: InventoryRow[]) {
+  inventory.value = rows
+  for (const row of rows) {
+    if (!stockDrafts[row.skuId]) {
+      stockDrafts[row.skuId] = newStockDraft()
+    }
+  }
+}
+
+function resetStockDraft(skuId: number) {
+  stockDrafts[skuId] = newStockDraft()
+}
+
+async function adjustStock(row: InventoryRow) {
+  const draft = stockDrafts[row.skuId]
+  const delta = Number(draft.quantityDelta)
+  if (
+    draft.quantityDelta.trim() === '' ||
+    !Number.isInteger(delta) ||
+    delta === 0 ||
+    delta < -1_000_000 ||
+    delta > 1_000_000
+  ) {
+    notify('error', '库存增量必须是非零整数，单次范围 -1000000～1000000')
+    return
+  }
+  if (!draft.reason.trim()) {
+    notify('error', '请填写库存调整原因')
+    return
+  }
+  inventoryBusySku.value = row.skuId
+  notice.value = ''
+  try {
+    const result = await adminApi.adjustInventory(row.skuId, {
+      requestNo: draft.requestNo.trim(),
+      quantityDelta: delta,
+      reason: draft.reason.trim(),
+    })
+    const freshRows = await adminApi.listInventory()
+    delete stockDrafts[row.skuId]
+    applyInventory(freshRows)
+    notify(
+      'success',
+      `「${row.productName} · ${row.specLabel}」库存 ${result.availableBefore} → ${result.availableAfter}，请求号 ${result.requestNo} 只入账一次。`,
+    )
+  } catch (error) {
+    if (!handleAuthError(error)) {
+      notify('error', `${errorMessage(error)}。请求号和历史内容已保留，可直接重试或生成新请求号。`)
+    }
+  } finally {
+    inventoryBusySku.value = null
   }
 }
 
@@ -109,6 +243,10 @@ async function logout() {
   session.value = null
   categories.value = []
   products.value = []
+  inventory.value = []
+  orders.value = []
+  selectedOrder.value = null
+  Object.keys(stockDrafts).forEach((key) => delete stockDrafts[Number(key)])
   editingId.value = null
   notice.value = ''
   listError.value = ''
@@ -326,7 +464,7 @@ onMounted(async () => {
           </div>
         </div>
         <nav class="site-nav">
-          <span class="muted">当前账号：{{ session.username }}</span>
+          <span class="muted">当前身份：ADMIN · {{ session.username }}</span>
           <a class="btn btn-ghost" href="/" target="_blank" rel="noreferrer">查看商城</a>
           <button class="btn btn-ghost" type="button" @click="logout">退出</button>
         </nav>
@@ -431,7 +569,9 @@ onMounted(async () => {
                   移除
                 </button>
               </div>
-              <p class="muted">草稿可任意编辑；上架状态下至少保留一个启用的规格。已有规格的 SKU 编码不可修改。</p>
+              <p class="muted">
+                草稿可任意编辑；上架状态下至少保留一个启用的规格。已有规格的 SKU 编码不可修改。移除规格会停用并保留原 ID、库存与交易历史，勾选“启用”可恢复销售。
+              </p>
             </div>
 
             <button class="btn btn-primary" type="submit" :disabled="saving">
@@ -518,6 +658,185 @@ onMounted(async () => {
           </section>
         </div>
       </div>
+
+      <section class="panel inventory-panel">
+        <div class="panel__head inventory-head">
+          <div>
+            <p class="eyebrow">INVENTORY</p>
+            <h2>库存调整（{{ inventory.length }} 个规格）</h2>
+            <p class="muted">
+              增量写入库存流水；同一请求号重试只生效一次，同号改内容会被拒绝。库存初始为零，补货后才可购买。
+            </p>
+          </div>
+          <div class="inventory-tools">
+            <input
+              v-model="inventorySearch"
+              type="search"
+              maxlength="100"
+              placeholder="搜索商品、SKU 或规格"
+              aria-label="搜索库存"
+            />
+            <button class="btn btn-ghost" type="button" :disabled="listLoading" @click="loadWorkspace">
+              {{ listLoading ? '刷新中…' : '刷新库存' }}
+            </button>
+          </div>
+        </div>
+
+        <p v-if="!listLoading && filteredInventory.length === 0" class="empty-inline">没有匹配的库存规格。</p>
+
+        <div v-else class="inventory-table-wrap">
+          <table class="inventory-table">
+            <thead>
+              <tr>
+                <th>商品与规格</th>
+                <th>状态</th>
+                <th class="inventory-number">可用</th>
+                <th class="inventory-number">预留</th>
+                <th>调整请求号（重试时复用）</th>
+                <th>增量</th>
+                <th>原因</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in filteredInventory" :key="row.skuId" class="inventory-row">
+                <td>
+                  <strong>{{ row.productName }}</strong>
+                  <span>{{ row.specLabel }} · {{ row.skuCode }}</span>
+                  <small>SKU #{{ row.skuId }}</small>
+                </td>
+                <td>
+                  <div class="inventory-flags">
+                    <span class="badge" :class="row.productStatus === 'PUBLISHED' ? 'badge--ok' : 'badge--draft'">
+                      {{ row.productStatus === 'PUBLISHED' ? '已上架' : '草稿' }}
+                    </span>
+                    <span v-if="!row.skuEnabled" class="badge badge--draft">规格已停用</span>
+                  </div>
+                </td>
+                <td class="inventory-number inventory-stock">{{ row.available }}</td>
+                <td class="inventory-number">{{ row.reserved }}</td>
+                <td>
+                  <input
+                    v-model="stockDrafts[row.skuId].requestNo"
+                    class="inventory-input inventory-input--request"
+                    maxlength="80"
+                    aria-label="库存调整请求号"
+                  />
+                </td>
+                <td>
+                  <input
+                    v-model="stockDrafts[row.skuId].quantityDelta"
+                    class="inventory-input inventory-input--delta"
+                    inputmode="numeric"
+                    placeholder="+10 / -2"
+                    aria-label="库存增量"
+                  />
+                </td>
+                <td>
+                  <input
+                    v-model="stockDrafts[row.skuId].reason"
+                    class="inventory-input"
+                    maxlength="240"
+                    placeholder="首次入库 / 盘点纠错"
+                    aria-label="调整原因"
+                  />
+                </td>
+                <td>
+                  <div class="inventory-actions">
+                    <button
+                      class="btn btn-primary"
+                      type="button"
+                      :disabled="inventoryBusySku === row.skuId"
+                      @click="adjustStock(row)"
+                    >
+                      {{ inventoryBusySku === row.skuId ? '提交中…' : '调整' }}
+                    </button>
+                    <button
+                      class="btn btn-link"
+                      type="button"
+                      :disabled="inventoryBusySku === row.skuId"
+                      title="服务端已受理但页面未收到结果时，可先复用原请求号重试；确认内容需要改变时再生成新号"
+                      @click="resetStockDraft(row.skuId)"
+                    >
+                      新请求号
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel inventory-panel">
+        <div class="panel__head inventory-head">
+          <div>
+            <p class="eyebrow">ORDERS · READ ONLY</p>
+            <h2>订单观察（{{ orders.length }} 笔）</h2>
+            <p class="muted">
+              运营端本阶段只读查看订单、支付结果、库存预留对应商品与地址快照；发货等履约动作留待后续任务。
+            </p>
+          </div>
+          <button class="btn btn-ghost" type="button" :disabled="ordersLoading" @click="loadOrders">
+            {{ ordersLoading ? '刷新中…' : '刷新订单' }}
+          </button>
+        </div>
+        <p v-if="ordersError" class="alert alert--error">{{ ordersError }}</p>
+        <p v-if="!ordersLoading && orders.length === 0" class="empty-inline">尚无买家订单。</p>
+        <div v-else class="order-list">
+          <button
+            v-for="order in orders"
+            :key="order.id"
+            type="button"
+            class="order-row"
+            :class="{ 'order-row--active': selectedOrder?.id === order.id }"
+            @click="viewOrder(order)"
+          >
+            <span>
+              <strong>{{ order.orderNo }}</strong>
+              <small>买家 {{ order.customerUsername }} · 订单 #{{ order.id }}</small>
+            </span>
+            <span class="order-status" :class="`order-status--${order.status.toLowerCase()}`">
+              {{ statusLabel(order.status) }}
+            </span>
+            <strong>¥ {{ (order.totalAmountCents / 100).toFixed(2) }}</strong>
+          </button>
+        </div>
+        <article v-if="selectedOrder" class="order-detail">
+          <div class="order-detail__head">
+            <div>
+              <p class="eyebrow">ORDER SNAPSHOT</p>
+              <h3>{{ selectedOrder.orderNo }}</h3>
+              <span class="order-status" :class="`order-status--${selectedOrder.status.toLowerCase()}`">
+                {{ statusLabel(selectedOrder.status) }}
+              </span>
+            </div>
+            <div class="muted">买家 {{ selectedOrder.customerUsername }} · ID {{ selectedOrder.customerId }}</div>
+          </div>
+          <div class="order-address">
+            <strong>{{ selectedOrder.recipientName }} · {{ selectedOrder.phone }}</strong>
+            <span>
+              {{ selectedOrder.province }} {{ selectedOrder.city }} {{ selectedOrder.district }}
+              {{ selectedOrder.detailAddress }} · 地址快照 v{{ selectedOrder.addressVersion }}
+            </span>
+          </div>
+          <div class="order-item-list">
+            <div v-for="item in selectedOrder.items" :key="item.skuId" class="order-item">
+              <span class="cart-row__placeholder">{{ item.productName.slice(0, 1) }}</span>
+              <div class="order-item__main">
+                <strong>{{ item.productName }}</strong>
+                <span>{{ item.specLabel }} · {{ item.skuCode }} · SKU #{{ item.skuId }}</span>
+              </div>
+              <span>¥ {{ (item.unitPriceCents / 100).toFixed(2) }} × {{ item.quantity }}</span>
+              <strong>¥ {{ (item.lineTotalCents / 100).toFixed(2) }}</strong>
+            </div>
+          </div>
+          <div class="order-detail__total">
+            <span>订单总额 · 截止 {{ new Date(selectedOrder.expiresAt).toLocaleString('zh-CN', { hour12: false }) }}</span>
+            <strong>¥ {{ (selectedOrder.totalAmountCents / 100).toFixed(2) }}</strong>
+          </div>
+        </article>
+      </section>
     </main>
   </div>
 </template>

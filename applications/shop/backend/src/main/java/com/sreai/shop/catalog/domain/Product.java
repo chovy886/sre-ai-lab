@@ -58,7 +58,7 @@ public class Product {
     @Column(name = "updated_at", nullable = false)
     private LocalDateTime updatedAt;
 
-    @OneToMany(mappedBy = "product", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OneToMany(mappedBy = "product", cascade = CascadeType.ALL)
     private final List<ProductSku> skus = new ArrayList<>();
 
     protected Product() {
@@ -84,8 +84,8 @@ public class Product {
         skus.add(sku);
     }
 
-    public void removeSku(ProductSku sku) {
-        skus.remove(sku);
+    public void disableSku(ProductSku sku) {
+        sku.disable();
     }
 
     public boolean hasEnabledSku() {

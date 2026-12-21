@@ -15,9 +15,23 @@
 | AIOPS-DOC-001 | 精简实施指导与验收，整理实验笔记 | Agent3 | DONE | AIOPS-010 | 三种模式按场景切换，分级验收，交接指向最新进度，学习笔记链接可用 | `main`，工作流、Agent2 规则、AIOps 项目规则、交接入口、学习笔记与台账。2026-12-17 已核对三类示例、旧规则移除与 [11 篇笔记](../docs/learning/README.md) 的索引和链接 |
 | AIOPS-011 | Grafana 集群概览仪表盘 | Agent2 | DONE | AIOPS-010 | AIOps 文件夹出现只读 provisioned「AIOps 集群概览」；节点/Pod/工作负载/容器资源与重启面板能从现有指标取数，现有主机概览不回归 | `main`；写集：`aiops/manifests/`、任务/项目/全局状态、决策与交接。2026-12-18 用户回传验收通过：3 个节点 Ready、CPU/内存有曲线、工作负载正常、重启面板有数据、异常表无数据，原「AIOps 主机概览」五个面板正常。验收依据用户浏览器确认，脱敏原始输出未归档；见[实施交接](handoffs/2026-12-17-AIOPS-011-cluster-dashboard.md) |
 | AIOPS-SHOP-001 | Java 电商商品模块首轮贯通 | Agent1 | REVIEW | [电商建设方案](../docs/COMMERCE_PLAN.md)，本地开发环境和候选栈复核 | 空库可初始化，运营在后台创建并上架商品规格，商城能展示，应用重启后数据保留 | `main`；写集：`applications/shop/`、任务/项目/全局状态与交接记录。2026-12-18 已交付 [applications/shop/](../applications/shop/README.md)：Spring Boot 3.5.16 后端（会话登录 + CSRF、分类、商品多规格、上下架、Flyway）、Vue 3 商城与运营双入口、Compose、README。本机实测：最初后端 5 个测试通过（H2 + MockMvc，含文件库重启持久化）；`npm run build` 通过；临时 MySQL 8.0.28 空库迁移 V1/V2 成功，API 验证草稿→上架→商城可见→分类过滤→重复标识 409→下架，后端重启与 MySQL+后端重启后数据均保留；`vite preview` 双入口与 `/api` 代理通过。2026-12-21 按用户要求扩充演示目录：V3 增加商品图片字段并写入 8 个品类、27 个已上架商品、59 个启用规格；27 张本地 WebP 随前端构建；后台可编辑图片，商城改为图文首页与详情。Maven 6 个测试通过；`npm run build` 通过且产物含 27 张图；MySQL 8.0.28 旧 V2 库升级 V3 成功并保留原测试商品；Vite 预览页面、图片与代理 API 通过。浏览器像素级视觉检查因 computer-use 被本机 Escape 中断而未完成。待用户在 S4 以 Docker Compose + 浏览器完成最终验收（本机无 Docker，Compose/Dockerfile 未实际构建，MySQL 8.4 镜像未运行）。见[交付交接](handoffs/2026-12-18-AIOPS-SHOP-001.md) |
-| AIOPS-SHOP-002 | S4 Docker Compose 验收环境（Java 电商商品模块） | Agent2 | IN_PROGRESS | `AIOPS-SHOP-001` 应用侧已交付；S4 空闲且独立、不接入 S1–S3 私网 | S4 安装 Docker Engine 与 Compose v2；`docker compose up -d --build` 后 V1～V3 空库迁移成功，初始 8 个品类、27 个带图商品与 59 个启用规格可见；后台登录创建并上架商品、商城可见，`docker compose restart backend`（或 `docker compose down && docker compose up -d`，不带 `-v`）后数据保留；仅前端 `8088` 按 S4 `.env` 临时绑定 `0.0.0.0`、云安全组只对访问者公网 IP `/32` 放行 TCP `8088` 后完成浏览器直连；`3306/8080` 保持 `127.0.0.1`，不使用 SSH 隧道 | 写集：S4 主机 Docker 配置与 `/opt/sre-ai-lab` 部署目录、任务/项目/全局状态与交接；Agent1 已完成应用侧适配（国内构建源、内存/日志限制、前端绑定参数，以及 V3 演示目录、图片和图文商城）。受控直连决定见[DECISIONS](DECISIONS.md)，完整步骤见[S4 交接](handoffs/2026-12-18-AIOPS-SHOP-002-s4-compose.md)。用户尚未在 S4 或云安全组执行变更；V3 演示目录、图片与前端绑定参数已按用户授权提交推送，S4 拉取后按交接验收 |
+| AIOPS-SHOP-002 | S4 Docker Compose 验收环境（Java 电商商品模块） | Agent2 | REVIEW | `AIOPS-SHOP-001` 应用侧已交付；S4 空闲且独立、不接入 S1–S3 私网 | S4 安装 Docker Engine 与 Compose v2；`docker compose up -d --build` 后 V1～V3 空库迁移成功，初始 8 个品类、27 个带图商品与 59 个启用规格可见；后台登录创建并上架商品、商城可见，`docker compose restart backend`（或 `docker compose down && docker compose up -d`，不带 `-v`）后数据保留；仅前端 `8088` 按 S4 `.env` 临时绑定 `0.0.0.0`、云安全组只对访问者公网 IP `/32` 放行 TCP `8088` 后完成浏览器直连；`3306/8080` 保持 `127.0.0.1`，不使用 SSH 隧道 | 写集：S4 主机 Docker 配置与 `/opt/sre-ai-lab` 部署目录、任务/项目/全局状态与交接；Agent1 已完成应用侧适配。受控直连决定见[DECISIONS](DECISIONS.md)，完整步骤见[S4 交接](handoffs/2026-12-18-AIOPS-SHOP-002-s4-compose.md)。2026-12-21 用户确认已完成 S4 验收且应用能够正常启动；待回传临时公网入口与前端回环绑定是否已恢复、容器保留还是回滚及 S4 基线，再核对是否结案 |
 
 新任务沿用此表，记录依赖与验收证据。状态按全局工作流维护。实施任务补充用户执行和验证观察，交接确认后更新唯一 Owner。
+
+### Java 电商交易与观测任务
+
+任务依据[架构](../docs/COMMERCE_ARCHITECTURE.md)和[开发交接](handoffs/commerce-core-agent1.md)。各阶段验收后接下一项，003 可基于现有商品交付启动。
+
+| 任务 ID | 任务 | 唯一 Owner | 状态 | 依赖 | 验收 | 分支、写集、证据 |
+| --- | --- | --- | --- | --- | --- | --- |
+| AIOPS-SHOP-ARCH-001 | 交易与可观测性架构设计 | Agent3 | REVIEW | 用户授权设计，现有商品代码与环境记录 | 数据、状态、API、并发、监控和交接可落实 | main；架构、开发交接、建设方案和台账；文档自查完成，代码和部署由后续任务验证 |
+| AIOPS-SHOP-003 | 买家与交易基础 | Agent1 | REVIEW | SHOP-001 商品交付，架构设计 | 身份隔离、地址购物车、库存调整、SKU 保留与 V3 升级 | `main`（基线 `0dd82f1`），保留工作区既有架构与 S4 收尾修改。交付独立买家身份域、地址版本控制、持久化购物车、SKU 库存与幂等流水、SKU 停用保留、V4 迁移及商城/后台操作界面。验证：后端 9 个测试通过，`npm run build` 通过；MySQL 8.0.28 旧 V3 升级后原有 28 商品/60 SKU 的 ID 与内容校验值不变、27 张图保留并新增 60 条零库存，空库 V1～V4 得到 8 分类/27 商品/59 SKU/59 库存；后端重启后地址、购物车与库存仍在，重复调整请求不重复入账。S4、MySQL 8.4 与真实浏览器交互待集中验收；详见[开发交接](handoffs/commerce-core-agent1.md) |
+| AIOPS-SHOP-004 | 订单、库存预留与模拟支付 | Agent1 | REVIEW | SHOP-003 | 一笔购买、最后一件并发、幂等、支付取消竞争及过期补偿 | `main`（基线 `0dd82f1`，沿用并保留 003 与既有架构/S4 修改）；写集：`applications/shop/`、任务/项目/全局状态及开发交接。交付 V5、服务端报价与快照、原子库存预留、模拟支付/失败、取消与支付超时补偿、购物车增量清理、顾客/运营订单接口及商城订单页面、业务 Counter/Gauge。2026-12-21 验证：后端 13 项 0 失败、前端生产构建通过；MySQL 8.0.28 V4→V5 保真升级、单请求购买支付、重启持久化通过；真实并发最后一件恰一单成功、另一请求返回 `STOCK_INSUFFICIENT`，竞争后 `0/1`、取消后 `1/0`，支付/取消竞争仅一个终态。S4、Compose MySQL 8.4 与真实浏览器集中验收待执行，故保持 `REVIEW`；未提交、未推送 |
+| AIOPS-SHOP-005 | 履约、全额退款与审计 | Agent1 | TODO | SHOP-004 | 发货收货、未发货退款、退货入库及重复操作一致 | 同 003，含前后台页面与审计 |
+| AIOPS-SHOP-006 | 应用观测、模拟流量与面板 | Agent1 | TODO | SHOP-005，开发中同步埋点 | 管理端口隔离、直方图、JSON 日志、10 分钟流量、面板查询 | applications/shop/、aiops/manifests/shop/、台账及交接 |
+| AIOPS-SHOP-007 | S2 部署、采集与恢复验收 | Agent2 | TODO | SHOP-006，容量、入口和备份目的地确认 | 交易、指标、告警恢复、重启与独立卷数据恢复 | 用户执行；实施时登记 Kubernetes 与监控写集，Agent1 配合配置实现 |
+| AIOPS-SHOP-008 | Redis 与 RabbitMQ 集成 | Agent1 | TODO | SHOP-007，组件容量复核 | 缓存回源、Outbox 与消费者幂等、消息积压恢复 | applications/shop/、台账及交接；组件落点复核后确定 |
 
 ### AIOPS-010 分阶段状态
 

@@ -31,6 +31,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Sql(statements = {
+        "DELETE FROM payment_attempt",
+        "DELETE FROM idempotency_record",
+        "DELETE FROM inventory_reservation",
+        "DELETE FROM order_item",
+        "DELETE FROM shop_order",
+        "DELETE FROM inventory_movement",
+        "DELETE FROM cart_item",
+        "DELETE FROM inventory_stock",
         "DELETE FROM product_sku",
         "DELETE FROM product",
         "DELETE FROM category WHERE slug NOT IN ('digital', 'home', 'fashion')"

@@ -9,22 +9,31 @@ import com.sreai.shop.catalog.web.CatalogDtos.StoreCategoryResponse;
 import com.sreai.shop.catalog.web.CatalogDtos.StoreProductCard;
 import com.sreai.shop.catalog.web.CatalogDtos.StoreProductDetail;
 import com.sreai.shop.common.web.ApiException;
+import com.sreai.shop.inventory.domain.InventoryStock;
+import com.sreai.shop.inventory.repository.InventoryStockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class StoreCatalogService {
 
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
+    private final InventoryStockRepository inventoryStockRepository;
 
-    public StoreCatalogService(CategoryRepository categoryRepository, ProductRepository productRepository) {
+    public StoreCatalogService(CategoryRepository categoryRepository,
+                               ProductRepository productRepository,
+                               InventoryStockRepository inventoryStockRepository) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
+        this.inventoryStockRepository = inventoryStockRepository;
     }
 
     @Transactional(readOnly = true)
@@ -50,6 +59,12 @@ public class StoreCatalogService {
         Product product = productRepository.findDetailBySlugAndStatus(slug, ProductStatus.PUBLISHED)
                 .filter(Product::hasEnabledSku)
                 .orElseThrow(() -> ApiException.notFound("PRODUCT_NOT_FOUND", "商品不存在或已下架"));
-        return CatalogMapper.toStoreDetail(product);
+        List<Long> skuIds = product.getSkus().stream()
+                .filter(com.sreai.shop.catalog.domain.ProductSku::isEnabled)
+                .map(com.sreai.shop.catalog.domain.ProductSku::getId)
+                .toList();
+        Map<Long, Integer> stock = inventoryStockRepository.findAllById(skuIds).stream()
+                .collect(Collectors.toMap(InventoryStock::getSkuId, InventoryStock::getAvailable));
+        return CatalogMapper.toStoreDetail(product, stock);
     }
 }

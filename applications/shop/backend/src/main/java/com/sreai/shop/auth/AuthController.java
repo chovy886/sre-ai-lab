@@ -13,6 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.logout.SecurityContextLogoutHandler;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -29,7 +30,7 @@ public class AuthController {
     private final SecurityContextRepository securityContextRepository;
     private final SecurityContextLogoutHandler logoutHandler = new SecurityContextLogoutHandler();
 
-    public AuthController(AuthenticationManager authenticationManager,
+    public AuthController(@Qualifier("adminAuthenticationManager") AuthenticationManager authenticationManager,
                           SecurityContextRepository securityContextRepository) {
         this.authenticationManager = authenticationManager;
         this.securityContextRepository = securityContextRepository;
@@ -40,7 +41,7 @@ public class AuthController {
             @NotBlank @Size(max = 200) String password) {
     }
 
-    public record AdminSessionResponse(String username, boolean authenticated) {
+    public record AdminSessionResponse(String id, String username, String domain, boolean authenticated) {
     }
 
     public record CsrfResponse(String cookieName, String headerName) {
@@ -66,12 +67,12 @@ public class AuthController {
             request.getSession(true);
         }
         securityContextRepository.saveContext(context, request, response);
-        return new AdminSessionResponse(authentication.getName(), true);
+        return sessionResponse(authentication);
     }
 
     @GetMapping("/me")
     public AdminSessionResponse me(Authentication authentication) {
-        return new AdminSessionResponse(authentication.getName(), true);
+        return sessionResponse(authentication);
     }
 
     @PostMapping("/logout")
@@ -79,5 +80,12 @@ public class AuthController {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         logoutHandler.logout(request, response, authentication);
         return Map.of("authenticated", false);
+    }
+
+    private AdminSessionResponse sessionResponse(Authentication authentication) {
+        if (authentication.getPrincipal() instanceof ShopPrincipal principal) {
+            return new AdminSessionResponse(principal.id(), principal.username(), principal.domain().name(), true);
+        }
+        return new AdminSessionResponse(authentication.getName(), authentication.getName(), "ADMIN", true);
     }
 }

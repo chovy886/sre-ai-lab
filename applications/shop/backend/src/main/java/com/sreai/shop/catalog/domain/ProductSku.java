@@ -67,6 +67,10 @@ public class ProductSku {
         this.sortOrder = sortOrder;
     }
 
+    public void disable() {
+        this.enabled = false;
+    }
+
     @PrePersist
     void onCreate() {
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);

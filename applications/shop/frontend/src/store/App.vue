@@ -1,8 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { storeApi } from '../shared/api'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ApiError, customerApi, storeApi } from '../shared/api'
 import { errorMessage, formatPrice } from '../shared/format'
-import type { StoreCategory, StoreProductCard, StoreProductDetail } from '../shared/types'
+import type {
+  CustomerAddress,
+  CustomerAddressPayload,
+  CustomerCart,
+  CustomerSession,
+  CheckoutPreview,
+  ShopOrder,
+  StoreCategory,
+  StoreProductCard,
+  StoreProductDetail,
+  StoreSku,
+} from '../shared/types'
+
+type AccountModal = '' | 'auth' | 'addresses' | 'cart' | 'checkout' | 'orders'
 
 const categories = ref<StoreCategory[]>([])
 const products = ref<StoreProductCard[]>([])
@@ -14,6 +27,51 @@ const detail = ref<StoreProductDetail | null>(null)
 const detailSlug = ref('')
 const detailLoading = ref(false)
 const detailError = ref('')
+const detailNotice = ref('')
+
+const session = ref<CustomerSession | null>(null)
+const accountModal = ref<AccountModal>('')
+const authMode = ref<'login' | 'register'>('login')
+const authHint = ref('')
+const authError = ref('')
+const authBusy = ref(false)
+const authForm = reactive({ username: '', password: '', confirmPassword: '' })
+const pendingSkuId = ref<number | null>(null)
+
+const addresses = ref<CustomerAddress[]>([])
+const addressBusy = ref(false)
+const addressError = ref('')
+const addressNotice = ref('')
+const editingAddressId = ref<number | null>(null)
+const addressForm = reactive({
+  recipientName: '',
+  phone: '',
+  province: '',
+  city: '',
+  district: '',
+  detailAddress: '',
+})
+
+const emptyCart = (): CustomerCart => ({ items: [], totalQuantity: 0, totalPriceCents: 0 })
+const cart = ref<CustomerCart>(emptyCart())
+const cartBusySku = ref<number | null>(null)
+const cartError = ref('')
+const cartNotice = ref('')
+const cartDraft = reactive<Record<number, number>>({})
+
+const selectedAddressId = ref<number | null>(null)
+const checkoutPreview = ref<CheckoutPreview | null>(null)
+const checkoutBusy = ref(false)
+const checkoutError = ref('')
+const checkoutNotice = ref('')
+let checkoutIdempotencyKey = ''
+
+const orders = ref<ShopOrder[]>([])
+const selectedOrder = ref<ShopOrder | null>(null)
+const ordersBusy = ref(false)
+const ordersError = ref('')
+const ordersNotice = ref('')
+const paymentBusyOrderId = ref<number | null>(null)
 
 const activeCategoryName = computed(
   () => categories.value.find((category) => category.slug === activeCategory.value)?.name ?? '本周人气精选',
@@ -45,10 +103,17 @@ function productCode(id: number): string {
   return `SPU ${id.toString().padStart(6, '0')}`
 }
 
+function stockLabel(sku: StoreSku): string {
+  if (sku.availableStock <= 0) return '暂时缺货'
+  if (sku.availableStock < 10) return `仅剩 ${sku.availableStock} 件`
+  return `库存 ${sku.availableStock} 件`
+}
+
 async function openDetail(product: StoreProductCard) {
   detailSlug.value = product.slug
   detail.value = null
   detailError.value = ''
+  detailNotice.value = ''
   detailLoading.value = true
   try {
     detail.value = await storeApi.getProduct(product.slug)
@@ -63,16 +128,511 @@ function closeDetail() {
   detailSlug.value = ''
   detail.value = null
   detailError.value = ''
+  detailNotice.value = ''
   detailLoading.value = false
 }
 
-onMounted(async () => {
+function isCustomerSession(cause: unknown): boolean {
+  return cause instanceof ApiError && (cause.status === 401 || cause.status === 403)
+}
+
+function clearCustomerState() {
+  session.value = null
+  addresses.value = []
+  cart.value = emptyCart()
+  orders.value = []
+  selectedOrder.value = null
+  checkoutPreview.value = null
+  Object.keys(cartDraft).forEach((key) => delete cartDraft[Number(key)])
+}
+
+function openAuth(mode: 'login' | 'register' = 'login', hint = '') {
+  authMode.value = mode
+  authHint.value = hint
+  authError.value = ''
+  authForm.password = ''
+  authForm.confirmPassword = ''
+  accountModal.value = 'auth'
+}
+
+function openAddresses() {
+  if (!session.value) {
+    openAuth('login', '登录后可以保存和管理自己的收货地址。')
+    return
+  }
+  resetAddressForm()
+  addressNotice.value = ''
+  accountModal.value = 'addresses'
+}
+
+function openCart() {
+  if (!session.value) {
+    openAuth('login', '登录后可以跨会话保留购物车。')
+    return
+  }
+  cartError.value = ''
+  cartNotice.value = ''
+  accountModal.value = 'cart'
+}
+
+async function openOrders() {
+  if (!session.value) {
+    openAuth('login', '登录后可以查看订单、模拟支付和取消待支付订单。')
+    return
+  }
+  accountModal.value = 'orders'
+  ordersError.value = ''
+  ordersNotice.value = ''
+  await loadOrders()
+}
+
+async function loadOrders() {
+  ordersBusy.value = true
+  ordersError.value = ''
   try {
-    categories.value = await storeApi.listCategories()
+    const result = await customerApi.listOrders(0, 50)
+    orders.value = result.items
+    if (selectedOrder.value) {
+      selectedOrder.value = result.items.find((order) => order.id === selectedOrder.value?.id) ?? null
+    }
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      ordersError.value = errorMessage(cause)
+    }
+  } finally {
+    ordersBusy.value = false
+  }
+}
+
+async function viewOrder(order: ShopOrder) {
+  selectedOrder.value = order
+  ordersError.value = ''
+  try {
+    replaceOrder(await customerApi.getOrder(order.id))
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      ordersError.value = errorMessage(cause)
+    }
+  }
+}
+
+function checkoutItems() {
+  return cart.value.items.map((item) => ({ skuId: item.skuId, quantity: item.quantity }))
+}
+
+async function openCheckout() {
+  if (!session.value || cart.value.items.length === 0) return
+  if (addresses.value.length === 0) {
+    resetAddressForm()
+    addressNotice.value = '请先保存收货地址，再返回购物车结算。'
+    accountModal.value = 'addresses'
+    return
+  }
+  selectedAddressId.value = addresses.value[0].id
+  accountModal.value = 'checkout'
+  checkoutIdempotencyKey = ''
+  await refreshCheckoutPreview()
+}
+
+async function refreshCheckoutPreview() {
+  if (!selectedAddressId.value || cart.value.items.length === 0) return
+  checkoutBusy.value = true
+  checkoutError.value = ''
+  checkoutNotice.value = ''
+  checkoutPreview.value = null
+  checkoutIdempotencyKey = ''
+  try {
+    checkoutPreview.value = await customerApi.previewCheckout(selectedAddressId.value, checkoutItems())
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      checkoutError.value = errorMessage(cause)
+    }
+  } finally {
+    checkoutBusy.value = false
+  }
+}
+
+async function confirmCheckout() {
+  const preview = checkoutPreview.value
+  if (!preview || !selectedAddressId.value) return
+  if (preview.lines.some((line) => !line.purchasable)) {
+    checkoutError.value = '报价中有已下架或库存不足的商品，请返回购物车调整。'
+    return
+  }
+  checkoutBusy.value = true
+  checkoutError.value = ''
+  checkoutNotice.value = ''
+  if (!checkoutIdempotencyKey) checkoutIdempotencyKey = newRequestKey('order')
+  try {
+    const created = await customerApi.createOrder(
+      {
+        addressId: selectedAddressId.value,
+        items: preview.lines.map((line) => ({ skuId: line.skuId, quantity: line.quantity })),
+        expectedTotalCents: preview.totalAmountCents,
+        quoteFingerprint: preview.quoteFingerprint,
+      },
+      checkoutIdempotencyKey,
+    )
+    selectedOrder.value = created
+    orders.value = [created, ...orders.value.filter((order) => order.id !== created.id)]
+    checkoutPreview.value = null
+    checkoutIdempotencyKey = ''
+    try {
+      applyCart(await customerApi.getCart())
+      addresses.value = await customerApi.listAddresses()
+    } catch {
+      // The order is already committed. A later refresh reconciles the local cart/address cache.
+    }
+    ordersNotice.value = `订单 ${created.orderNo} 已创建，库存已为本订单预留。`
+    accountModal.value = 'orders'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      if (cause instanceof ApiError && cause.code === 'PRICE_CHANGED') checkoutIdempotencyKey = ''
+      checkoutError.value = errorMessage(cause)
+    }
+  } finally {
+    checkoutBusy.value = false
+  }
+}
+
+async function payOrder(order: ShopOrder, outcome: 'SUCCESS' | 'FAILED') {
+  paymentBusyOrderId.value = order.id
+  ordersError.value = ''
+  ordersNotice.value = ''
+  const reference = `${outcome === 'SUCCESS' ? 'MOCK-PAY' : 'MOCK-DECLINE'}-${Date.now()}`
+  try {
+    const result = await customerApi.payOrder(
+      order.id,
+      outcome,
+      reference,
+      newRequestKey('pay'),
+    )
+    replaceOrder(result.order)
+    ordersNotice.value =
+      result.result === 'SUCCESS'
+        ? `模拟支付成功 · ${result.attemptNo}`
+        : `模拟支付失败 · ${result.attemptNo}，订单仍可继续支付或取消`
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      ordersError.value = errorMessage(cause)
+      try {
+        replaceOrder(await customerApi.getOrder(order.id))
+      } catch {
+        // Keep the last known order when the refresh also fails.
+      }
+    }
+  } finally {
+    paymentBusyOrderId.value = null
+  }
+}
+
+async function cancelOrder(order: ShopOrder) {
+  if (!window.confirm(`确定取消订单 ${order.orderNo} 吗？预留库存会立即释放。`)) return
+  paymentBusyOrderId.value = order.id
+  ordersError.value = ''
+  ordersNotice.value = ''
+  try {
+    replaceOrder(await customerApi.cancelOrder(order.id))
+    ordersNotice.value = '订单已取消，预占库存已释放'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      ordersError.value = errorMessage(cause)
+    }
+  } finally {
+    paymentBusyOrderId.value = null
+  }
+}
+
+function replaceOrder(updated: ShopOrder) {
+  orders.value = orders.value.map((order) => (order.id === updated.id ? updated : order))
+  if (selectedOrder.value?.id === updated.id) selectedOrder.value = updated
+}
+
+function newRequestKey(prefix: string): string {
+  const random =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`
+  return `${prefix}-${random}`
+}
+
+function orderStatusLabel(status: ShopOrder['status']): string {
+  return {
+    PENDING_PAYMENT: '待支付',
+    PAID: '已支付',
+    CANCELLED: '已取消',
+    SHIPPED: '已发货',
+    COMPLETED: '已完成',
+    REFUNDED: '已退款',
+  }[status]
+}
+
+function formatTime(value: string | null): string {
+  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
+}
+
+function closeAccountModal() {
+  if (accountModal.value === 'auth') {
+    pendingSkuId.value = null
+  }
+  accountModal.value = ''
+}
+
+async function submitAuth() {
+  authError.value = ''
+  if (authMode.value === 'register' && authForm.password !== authForm.confirmPassword) {
+    authError.value = '两次输入的密码不一致'
+    return
+  }
+  authBusy.value = true
+  try {
+    session.value =
+      authMode.value === 'register'
+        ? await customerApi.register(authForm.username.trim(), authForm.password)
+        : await customerApi.login(authForm.username.trim(), authForm.password)
+    authForm.password = ''
+    authForm.confirmPassword = ''
+    await loadCustomerData()
+    const skuId = pendingSkuId.value
+    pendingSkuId.value = null
+    if (skuId !== null) {
+      await addSkuToCart(skuId)
+      accountModal.value = 'cart'
+    } else {
+      accountModal.value = ''
+    }
+  } catch (cause) {
+    authError.value = errorMessage(cause)
+  } finally {
+    authBusy.value = false
+  }
+}
+
+async function logout() {
+  try {
+    await customerApi.logout()
+  } catch {
+    // Local customer state is cleared even if the server session already expired.
+  }
+  clearCustomerState()
+  accountModal.value = ''
+}
+
+function applyCart(value: CustomerCart) {
+  cart.value = value
+  for (const item of value.items) {
+    cartDraft[item.skuId] = item.quantity
+  }
+}
+
+async function loadCustomerData() {
+  if (!session.value) return
+  try {
+    const [addressList, cartValue] = await Promise.all([
+      customerApi.listAddresses(),
+      customerApi.getCart(),
+    ])
+    addresses.value = addressList
+    applyCart(cartValue)
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      return
+    }
+    cartError.value = errorMessage(cause)
+  }
+}
+
+async function addSkuToCart(skuId: number) {
+  if (!session.value) {
+    pendingSkuId.value = skuId
+    openAuth('login', '登录或注册后即可把该规格加入购物车。')
+    return
+  }
+  cartBusySku.value = skuId
+  cartError.value = ''
+  detailNotice.value = ''
+  try {
+    applyCart(await customerApi.addCartItem(skuId, 1))
+    detailNotice.value = '已加入购物车。'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      pendingSkuId.value = skuId
+      openAuth('login', '会话已失效，请重新登录后继续。')
+      return
+    }
+    detailNotice.value = errorMessage(cause)
+  } finally {
+    cartBusySku.value = null
+  }
+}
+
+async function updateCartItem(skuId: number) {
+  const quantity = Number(cartDraft[skuId])
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 99) {
+    cartError.value = '数量必须是 1～99 的整数'
+    return
+  }
+  cartBusySku.value = skuId
+  cartError.value = ''
+  try {
+    applyCart(await customerApi.updateCartItem(skuId, quantity))
+    cartNotice.value = '购物车数量已更新'
+  } catch (cause) {
+    if (!isCustomerSession(cause)) cartError.value = errorMessage(cause)
+    else {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    }
+  } finally {
+    cartBusySku.value = null
+  }
+}
+
+async function removeCartItem(skuId: number) {
+  cartBusySku.value = skuId
+  cartError.value = ''
+  try {
+    applyCart(await customerApi.removeCartItem(skuId))
+    delete cartDraft[skuId]
+    cartNotice.value = '已从购物车移除'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      cartError.value = errorMessage(cause)
+    }
+  } finally {
+    cartBusySku.value = null
+  }
+}
+
+function resetAddressForm() {
+  editingAddressId.value = null
+  addressForm.recipientName = ''
+  addressForm.phone = ''
+  addressForm.province = ''
+  addressForm.city = ''
+  addressForm.district = ''
+  addressForm.detailAddress = ''
+  addressError.value = ''
+}
+
+function editAddress(address: CustomerAddress) {
+  editingAddressId.value = address.id
+  addressForm.recipientName = address.recipientName
+  addressForm.phone = address.phone
+  addressForm.province = address.province
+  addressForm.city = address.city
+  addressForm.district = address.district
+  addressForm.detailAddress = address.detailAddress
+  addressError.value = ''
+  addressNotice.value = ''
+}
+
+function addressPayload(): CustomerAddressPayload {
+  const payload: CustomerAddressPayload = {
+    recipientName: addressForm.recipientName.trim(),
+    phone: addressForm.phone.trim(),
+    province: addressForm.province.trim(),
+    city: addressForm.city.trim(),
+    district: addressForm.district.trim(),
+    detailAddress: addressForm.detailAddress.trim(),
+  }
+  if (editingAddressId.value !== null) {
+    payload.version = addresses.value.find((item) => item.id === editingAddressId.value)?.version
+  }
+  return payload
+}
+
+async function saveAddress() {
+  addressError.value = ''
+  addressNotice.value = ''
+  const payload = addressPayload()
+  if (editingAddressId.value !== null && payload.version === undefined) {
+    addressError.value = '地址版本缺失，请刷新后重试'
+    return
+  }
+  addressBusy.value = true
+  try {
+    if (editingAddressId.value === null) {
+      await customerApi.createAddress(payload)
+      addressNotice.value = '收货地址已保存'
+    } else {
+      await customerApi.updateAddress(editingAddressId.value, payload)
+      addressNotice.value = '收货地址已更新'
+    }
+    addresses.value = await customerApi.listAddresses()
+    resetAddressForm()
+    addressNotice.value = editingAddressId.value === null ? addressNotice.value : '收货地址已更新'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      addressError.value = errorMessage(cause)
+    }
+  } finally {
+    addressBusy.value = false
+  }
+}
+
+async function removeAddress(address: CustomerAddress) {
+  if (!window.confirm(`确定删除「${address.recipientName}」的这条收货地址吗？`)) return
+  addressBusy.value = true
+  addressError.value = ''
+  try {
+    await customerApi.deleteAddress(address.id)
+    addresses.value = await customerApi.listAddresses()
+    if (editingAddressId.value === address.id) resetAddressForm()
+    addressNotice.value = '收货地址已删除'
+  } catch (cause) {
+    if (isCustomerSession(cause)) {
+      clearCustomerState()
+      openAuth('login', '会话已失效，请重新登录。')
+    } else {
+      addressError.value = errorMessage(cause)
+    }
+  } finally {
+    addressBusy.value = false
+  }
+}
+
+onMounted(async () => {
+  const categoryPromise = storeApi.listCategories().catch(() => [])
+  const customerPromise = customerApi
+    .me()
+    .then(async (value) => {
+      session.value = value
+      await loadCustomerData()
+    })
+    .catch(() => clearCustomerState())
+  try {
+    categories.value = await categoryPromise
   } catch {
     categories.value = []
   }
-  await loadProducts()
+  await Promise.all([customerPromise, loadProducts()])
 })
 </script>
 
@@ -89,8 +649,17 @@ onMounted(async () => {
         </a>
         <nav class="site-nav" aria-label="主导航">
           <button type="button" class="nav-link" @click="chooseCategory('')">全部商品</button>
+          <button v-if="session" type="button" class="nav-link" @click="openAddresses">收货地址</button>
+          <button v-if="session" type="button" class="nav-link" @click="openOrders">我的订单</button>
+          <button type="button" class="nav-link nav-link--cart" @click="openCart">
+            购物车
+            <span v-if="cart.totalQuantity > 0" class="nav-count">{{ cart.totalQuantity }}</span>
+          </button>
+          <span v-if="session" class="account-chip">买家 {{ session.username }}</span>
+          <button v-if="session" type="button" class="nav-link" @click="logout">退出</button>
+          <button v-else type="button" class="btn btn-primary btn--compact" @click="openAuth('login')">登录 / 注册</button>
           <span class="nav-divider" aria-hidden="true"></span>
-          <a class="btn btn-ghost" href="/admin.html">运营后台</a>
+          <a class="btn btn-ghost btn--compact" href="/admin.html">运营后台</a>
         </nav>
       </div>
     </header>
@@ -104,18 +673,9 @@ onMounted(async () => {
             从专注工作的桌面，到松弛舒适的客厅，再到周末出发的行囊。我们按真实生活场景挑选了数码、家居、穿搭与风味好物，每一件都提供清晰规格与实在价格。
           </p>
           <div class="store-hero__facts" aria-label="店铺概览">
-            <div>
-              <strong>{{ categories.length || '—' }}</strong>
-              <span>生活品类</span>
-            </div>
-            <div>
-              <strong>{{ products.length }}</strong>
-              <span>{{ activeCategory ? '分类好物' : '件精选商品' }}</span>
-            </div>
-            <div>
-              <strong>多规格</strong>
-              <span>清楚选择</span>
-            </div>
+            <div><strong>{{ categories.length || '—' }}</strong><span>生活品类</span></div>
+            <div><strong>{{ products.length }}</strong><span>{{ activeCategory ? '分类好物' : '件精选商品' }}</span></div>
+            <div><strong>真实库存</strong><span>规格级可见</span></div>
           </div>
         </div>
         <div class="store-hero__visual">
@@ -228,33 +788,435 @@ onMounted(async () => {
             <p v-if="detail.description" class="modal__desc">{{ detail.description }}</p>
             <div class="spec-heading">
               <h3>可选规格</h3>
-              <span>价格以所选规格为准</span>
+              <span>价格与库存以当前数据为准</span>
             </div>
-            <table class="spec-table">
-              <thead>
-                <tr>
-                  <th>规格</th>
-                  <th>价格</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="sku in detail.skus" :key="sku.id">
-                  <td>{{ sku.specLabel }}</td>
-                  <td class="price">{{ formatPrice(sku.priceCents) }}</td>
-                </tr>
-              </tbody>
-            </table>
+            <div class="spec-purchase-list">
+              <div v-for="sku in detail.skus" :key="sku.id" class="spec-purchase-row">
+                <div>
+                  <strong>{{ sku.specLabel }}</strong>
+                  <span>{{ stockLabel(sku) }}</span>
+                </div>
+                <span class="price">{{ formatPrice(sku.priceCents) }}</span>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-card"
+                  :disabled="sku.availableStock <= 0 || cartBusySku === sku.id"
+                  @click="addSkuToCart(sku.id)"
+                >
+                  {{ sku.availableStock <= 0 ? '暂时缺货' : cartBusySku === sku.id ? '加入中…' : '加入购物车' }}
+                </button>
+              </div>
+            </div>
+            <p v-if="detailNotice" class="alert alert--success product-action-notice">{{ detailNotice }}</p>
             <p class="product-modal__notice">
-              本页为电商演示店铺，商品、价格和规格均为演示数据；购物车、库存与下单能力将在交易阶段接入。
+              加入购物车后可按实时库存提交订单，并在 30 分钟内完成模拟支付；待支付订单也可主动取消。
             </p>
           </div>
         </template>
       </section>
     </div>
 
+    <div v-if="accountModal" class="modal-backdrop" @click.self="closeAccountModal">
+      <section
+        v-if="accountModal === 'auth'"
+        class="modal account-modal account-modal--auth"
+        role="dialog"
+        aria-modal="true"
+        aria-label="买家登录与注册"
+      >
+        <button type="button" class="modal__close" aria-label="关闭" @click="closeAccountModal">×</button>
+        <p class="eyebrow">CUSTOMER ACCOUNT</p>
+        <h2>{{ authMode === 'login' ? '买家登录' : '注册买家账号' }}</h2>
+        <p v-if="authHint" class="muted modal__hint">{{ authHint }}</p>
+        <div class="account-tabs">
+          <button type="button" :class="{ 'account-tabs__active': authMode === 'login' }" @click="authMode = 'login'; authError = ''">
+            登录
+          </button>
+          <button type="button" :class="{ 'account-tabs__active': authMode === 'register' }" @click="authMode = 'register'; authError = ''">
+            注册
+          </button>
+        </div>
+        <form class="stack" @submit.prevent="submitAuth">
+          <label class="field">
+            <span>用户名</span>
+            <input
+              v-model="authForm.username"
+              autocomplete="username"
+              minlength="3"
+              maxlength="40"
+              pattern="[A-Za-z0-9][A-Za-z0-9._-]{2,39}"
+              placeholder="3～40 位字母、数字或 . _ -"
+              required
+            />
+          </label>
+          <label class="field">
+            <span>密码</span>
+            <input
+              v-model="authForm.password"
+              type="password"
+              :autocomplete="authMode === 'login' ? 'current-password' : 'new-password'"
+              minlength="8"
+              maxlength="72"
+              placeholder="至少 8 个字符"
+              required
+            />
+          </label>
+          <label v-if="authMode === 'register'" class="field">
+            <span>确认密码</span>
+            <input
+              v-model="authForm.confirmPassword"
+              type="password"
+              autocomplete="new-password"
+              minlength="8"
+              maxlength="72"
+              required
+            />
+          </label>
+          <p v-if="authError" class="alert alert--error">{{ authError }}</p>
+          <button type="submit" class="btn btn-primary btn-block" :disabled="authBusy">
+            {{ authBusy ? '处理中…' : authMode === 'login' ? '登录' : '注册并登录' }}
+          </button>
+          <p class="muted auth-card__foot">
+            管理员请前往 <a href="/admin.html">运营后台</a> 登录；两个入口会明确区分身份域。
+          </p>
+        </form>
+      </section>
+
+      <section
+        v-else-if="accountModal === 'addresses'"
+        class="modal account-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="收货地址"
+      >
+        <button type="button" class="modal__close" aria-label="关闭" @click="closeAccountModal">×</button>
+        <div class="account-modal__head">
+          <div>
+            <p class="eyebrow">ADDRESS BOOK</p>
+            <h2>收货地址</h2>
+            <p class="muted">买家 {{ session?.username }} · 最多保存 20 条地址</p>
+          </div>
+          <button type="button" class="btn btn-ghost" @click="resetAddressForm">+ 新增地址</button>
+        </div>
+        <p v-if="addressError" class="alert alert--error">{{ addressError }}</p>
+        <p v-if="addressNotice" class="alert alert--success">{{ addressNotice }}</p>
+        <div class="address-layout">
+          <div class="address-list">
+            <p v-if="addresses.length === 0" class="empty-inline">还没有地址，请在右侧填写第一条地址。</p>
+            <article v-for="address in addresses" :key="address.id" class="address-card">
+              <div>
+                <strong>{{ address.recipientName }}</strong>
+                <span>{{ address.phone }}</span>
+              </div>
+              <p>{{ address.province }} {{ address.city }} {{ address.district }} {{ address.detailAddress }}</p>
+              <div class="address-card__actions">
+                <button type="button" class="btn btn-link" @click="editAddress(address)">编辑</button>
+                <button type="button" class="btn btn-link btn-link--danger" :disabled="addressBusy" @click="removeAddress(address)">
+                  删除
+                </button>
+              </div>
+            </article>
+          </div>
+          <form class="stack address-form" @submit.prevent="saveAddress">
+            <h3>{{ editingAddressId === null ? '新增地址' : '编辑地址' }}</h3>
+            <div class="field-row">
+              <label class="field">
+                <span>收件人</span>
+                <input v-model="addressForm.recipientName" maxlength="60" required />
+              </label>
+              <label class="field">
+                <span>联系电话</span>
+                <input v-model="addressForm.phone" maxlength="30" pattern="[0-9+() -]{6,30}" required />
+              </label>
+            </div>
+            <div class="field-row field-row--three">
+              <label class="field">
+                <span>省份</span>
+                <input v-model="addressForm.province" maxlength="60" required />
+              </label>
+              <label class="field">
+                <span>城市</span>
+                <input v-model="addressForm.city" maxlength="60" required />
+              </label>
+              <label class="field">
+                <span>区县</span>
+                <input v-model="addressForm.district" maxlength="60" required />
+              </label>
+            </div>
+            <label class="field">
+              <span>详细地址</span>
+              <textarea v-model="addressForm.detailAddress" rows="2" maxlength="240" required></textarea>
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary" :disabled="addressBusy">
+                {{ addressBusy ? '保存中…' : editingAddressId === null ? '保存地址' : '保存修改' }}
+              </button>
+              <button v-if="editingAddressId !== null" type="button" class="btn btn-ghost" @click="resetAddressForm">
+                取消编辑
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <section
+        v-else-if="accountModal === 'cart'"
+        class="modal account-modal account-modal--wide"
+        role="dialog"
+        aria-modal="true"
+        aria-label="购物车"
+      >
+        <button type="button" class="modal__close" aria-label="关闭" @click="closeAccountModal">×</button>
+        <div class="account-modal__head">
+          <div>
+            <p class="eyebrow">SHOPPING BAG</p>
+            <h2>购物车</h2>
+            <p class="muted">买家 {{ session?.username }} · 共 {{ cart.totalQuantity }} 件</p>
+          </div>
+          <button type="button" class="btn btn-ghost" @click="closeAccountModal">继续选购</button>
+        </div>
+        <p v-if="cartError" class="alert alert--error">{{ cartError }}</p>
+        <p v-if="cartNotice" class="alert alert--success">{{ cartNotice }}</p>
+        <div v-if="cart.items.length === 0" class="empty-state cart-empty">
+          <h2>购物车还是空的</h2>
+          <p>回到商品详情选择有库存的规格加入购物车。</p>
+        </div>
+        <div v-else class="cart-list">
+          <article v-for="item in cart.items" :key="item.skuId" class="cart-row" :class="{ 'cart-row--disabled': !item.purchasable }">
+            <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.productName" />
+            <span v-else class="cart-row__placeholder">{{ item.productName.slice(0, 1) }}</span>
+            <div class="cart-row__main">
+              <strong>{{ item.productName }}</strong>
+              <span>{{ item.specLabel }} · {{ item.skuCode }}</span>
+              <span v-if="!item.purchasable" class="badge badge--draft">规格已停用或商品已下架</span>
+              <span v-else-if="!item.stockEnough" class="badge badge--draft">库存不足，当前可用 {{ item.availableStock }}</span>
+              <span v-else class="muted">当前库存 {{ item.availableStock }} 件</span>
+            </div>
+            <div class="cart-row__price">
+              <span class="price">{{ formatPrice(item.unitPriceCents) }}</span>
+              <span>小计 {{ formatPrice(item.lineTotalCents) }}</span>
+            </div>
+            <div class="cart-row__actions">
+              <input
+                v-model.number="cartDraft[item.skuId]"
+                class="quantity-input"
+                type="number"
+                min="1"
+                max="99"
+                :disabled="!item.purchasable || cartBusySku === item.skuId"
+                aria-label="购买数量"
+              />
+              <button
+                type="button"
+                class="btn btn-ghost"
+                :disabled="!item.purchasable || cartBusySku === item.skuId"
+                @click="updateCartItem(item.skuId)"
+              >
+                更新
+              </button>
+              <button
+                type="button"
+                class="btn btn-link btn-link--danger"
+                :disabled="cartBusySku === item.skuId"
+                @click="removeCartItem(item.skuId)"
+              >
+                移除
+              </button>
+            </div>
+          </article>
+        </div>
+        <div v-if="cart.items.length > 0" class="cart-summary">
+          <div>
+            <span>待结算金额（结算时将重新确认价格）</span>
+            <strong>{{ formatPrice(cart.totalPriceCents) }}</strong>
+          </div>
+          <button type="button" class="btn btn-primary" @click="openCheckout">去结算</button>
+        </div>
+      </section>
+
+      <section
+        v-else-if="accountModal === 'checkout'"
+        class="modal account-modal account-modal--wide"
+        role="dialog"
+        aria-modal="true"
+        aria-label="确认结算"
+      >
+        <button type="button" class="modal__close" aria-label="关闭" @click="closeAccountModal">×</button>
+        <div class="account-modal__head">
+          <div>
+            <p class="eyebrow">SECURE CHECKOUT</p>
+            <h2>确认订单</h2>
+            <p class="muted">价格、可售状态与库存以服务端本次报价为准</p>
+          </div>
+          <button type="button" class="btn btn-ghost" @click="accountModal = 'cart'">返回购物车</button>
+        </div>
+        <label class="field checkout-address">
+          <span>收货地址</span>
+          <select v-model.number="selectedAddressId" :disabled="checkoutBusy" @change="refreshCheckoutPreview">
+            <option v-for="address in addresses" :key="address.id" :value="address.id">
+              {{ address.recipientName }} · {{ address.phone }} · {{ address.province }} {{ address.city }}
+              {{ address.district }} {{ address.detailAddress }}
+            </option>
+          </select>
+        </label>
+        <p v-if="checkoutError" class="alert alert--error">{{ checkoutError }}</p>
+        <p v-if="checkoutNotice" class="alert alert--success">{{ checkoutNotice }}</p>
+        <p v-if="checkoutBusy && !checkoutPreview" class="empty-state">正在重新计算价格与库存…</p>
+        <template v-else-if="checkoutPreview">
+          <div class="order-item-list">
+            <article v-for="line in checkoutPreview.lines" :key="line.skuId" class="order-item">
+              <img v-if="line.imageUrl" :src="line.imageUrl" :alt="line.productName" />
+              <span v-else class="cart-row__placeholder">{{ line.productName.slice(0, 1) }}</span>
+              <div class="order-item__main">
+                <strong>{{ line.productName }}</strong>
+                <span>{{ line.specLabel }} · {{ line.skuCode }}</span>
+                <span v-if="!line.purchasable" class="badge badge--draft">
+                  {{ line.availableStock < line.quantity ? `库存不足，仅剩 ${line.availableStock} 件` : '已下架或停用' }}
+                </span>
+              </div>
+              <span>{{ formatPrice(line.unitPriceCents) }} × {{ line.quantity }}</span>
+              <strong>{{ formatPrice(line.lineTotalCents) }}</strong>
+            </article>
+          </div>
+          <div class="checkout-total">
+            <div>
+              <span>应付总额</span>
+              <strong>{{ formatPrice(checkoutPreview.totalAmountCents) }}</strong>
+            </div>
+            <button
+              type="button"
+              class="btn btn-primary"
+              :disabled="checkoutBusy || checkoutPreview.lines.some((line) => !line.purchasable)"
+              @click="confirmCheckout"
+            >
+              {{ checkoutBusy ? '正在锁定库存…' : '提交订单并预留库存' }}
+            </button>
+          </div>
+          <p class="muted checkout-note">
+            提交后库存最多预留 30 分钟。模拟支付不会发起真实扣款；支付失败不会消耗预留，取消或超时会释放库存。
+          </p>
+        </template>
+      </section>
+
+      <section
+        v-else
+        class="modal account-modal account-modal--wide"
+        role="dialog"
+        aria-modal="true"
+        aria-label="我的订单"
+      >
+        <button type="button" class="modal__close" aria-label="关闭" @click="closeAccountModal">×</button>
+        <div class="account-modal__head">
+          <div>
+            <p class="eyebrow">ORDER ARCHIVE</p>
+            <h2>我的订单</h2>
+            <p class="muted">共 {{ orders.length }} 笔订单 · 订单与商品信息均保留快照</p>
+          </div>
+          <button type="button" class="btn btn-ghost" :disabled="ordersBusy" @click="loadOrders">
+            {{ ordersBusy ? '刷新中…' : '刷新订单' }}
+          </button>
+        </div>
+        <p v-if="ordersError" class="alert alert--error">{{ ordersError }}</p>
+        <p v-if="ordersNotice" class="alert alert--success">{{ ordersNotice }}</p>
+        <p v-if="ordersBusy && orders.length === 0" class="empty-state">正在加载订单…</p>
+        <div v-else-if="orders.length === 0" class="empty-state">
+          <h2>还没有订单</h2>
+          <p>从购物车确认收货地址并提交订单后，可以在这里完成模拟支付或取消。</p>
+        </div>
+        <template v-else>
+          <div class="order-list">
+            <button
+              v-for="order in orders"
+              :key="order.id"
+              type="button"
+              class="order-row"
+              :class="{ 'order-row--active': selectedOrder?.id === order.id }"
+              @click="viewOrder(order)"
+            >
+              <span><strong>{{ order.orderNo }}</strong><small>{{ formatTime(order.createdAt) }}</small></span>
+              <span class="order-status" :class="`order-status--${order.status.toLowerCase()}`">
+                {{ orderStatusLabel(order.status) }}
+              </span>
+              <strong>{{ formatPrice(order.totalAmountCents) }}</strong>
+            </button>
+          </div>
+          <article v-if="selectedOrder" class="order-detail">
+            <div class="order-detail__head">
+              <div>
+                <p class="eyebrow">ORDER DETAIL</p>
+                <h3>{{ selectedOrder.orderNo }}</h3>
+                <span class="order-status" :class="`order-status--${selectedOrder.status.toLowerCase()}`">
+                  {{ orderStatusLabel(selectedOrder.status) }}
+                </span>
+              </div>
+              <div class="order-detail__actions" v-if="selectedOrder.status === 'PENDING_PAYMENT'">
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  :disabled="paymentBusyOrderId === selectedOrder.id"
+                  @click="payOrder(selectedOrder, 'SUCCESS')"
+                >
+                  {{ paymentBusyOrderId === selectedOrder.id ? '处理中…' : '模拟支付成功' }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-ghost"
+                  :disabled="paymentBusyOrderId === selectedOrder.id"
+                  @click="payOrder(selectedOrder, 'FAILED')"
+                >
+                  模拟支付失败
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-link btn-link--danger"
+                  :disabled="paymentBusyOrderId === selectedOrder.id"
+                  @click="cancelOrder(selectedOrder)"
+                >
+                  取消订单
+                </button>
+              </div>
+            </div>
+            <dl class="order-facts">
+              <div><dt>下单时间</dt><dd>{{ formatTime(selectedOrder.createdAt) }}</dd></div>
+              <div><dt>支付截止</dt><dd>{{ formatTime(selectedOrder.expiresAt) }}</dd></div>
+              <div v-if="selectedOrder.paidAt"><dt>支付时间</dt><dd>{{ formatTime(selectedOrder.paidAt) }}</dd></div>
+              <div v-if="selectedOrder.cancelledAt">
+                <dt>取消时间</dt>
+                <dd>{{ formatTime(selectedOrder.cancelledAt) }} · {{ selectedOrder.cancelReason === 'EXPIRED' ? '超时关闭' : '买家取消' }}</dd>
+              </div>
+            </dl>
+            <div class="order-address">
+              <strong>{{ selectedOrder.recipientName }} · {{ selectedOrder.phone }}</strong>
+              <span>
+                {{ selectedOrder.province }} {{ selectedOrder.city }} {{ selectedOrder.district }}
+                {{ selectedOrder.detailAddress }}
+              </span>
+              <small>地址快照版本 v{{ selectedOrder.addressVersion }}，之后修改地址簿不会改变本订单</small>
+            </div>
+            <div class="order-item-list">
+              <div v-for="item in selectedOrder.items" :key="item.skuId" class="order-item">
+                <img v-if="item.imageUrl" :src="item.imageUrl" :alt="item.productName" />
+                <span v-else class="cart-row__placeholder">{{ item.productName.slice(0, 1) }}</span>
+                <div class="order-item__main">
+                  <strong>{{ item.productName }}</strong>
+                  <span>{{ item.specLabel }} · {{ item.skuCode }}</span>
+                </div>
+                <span>{{ formatPrice(item.unitPriceCents) }} × {{ item.quantity }}</span>
+                <strong>{{ formatPrice(item.lineTotalCents) }}</strong>
+              </div>
+            </div>
+            <div class="order-detail__total">
+              <span>订单总额（{{ selectedOrder.currency }}）</span>
+              <strong>{{ formatPrice(selectedOrder.totalAmountCents) }}</strong>
+            </div>
+          </article>
+        </template>
+      </section>
+    </div>
+
     <footer class="site-footer store-footer">
       <strong>SRE 生活选物</strong>
-      <span>Java 电商演示店铺 · 商品数据持久化于 MySQL · 图片来自 Unsplash，仅作展示，不代表图片中品牌与本店存在合作或背书关系</span>
+      <span>Java 电商演示店铺 · 买家和交易数据持久化于 MySQL · 图片仅作商品展示</span>
     </footer>
   </div>
 </template>

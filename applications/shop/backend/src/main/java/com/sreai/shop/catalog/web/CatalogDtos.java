@@ -79,7 +79,7 @@ public final class CatalogDtos {
     public record StoreCategoryResponse(Long id, String name, String slug) {
     }
 
-    public record StoreSkuResponse(Long id, String specLabel, long priceCents) {
+    public record StoreSkuResponse(Long id, String specLabel, long priceCents, int availableStock) {
     }
 
     public record StoreProductCard(

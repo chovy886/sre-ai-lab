@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 public final class CatalogMapper {
 
@@ -73,9 +74,13 @@ public final class CatalogMapper {
                 toInstant(product.getPublishedAt()));
     }
 
-    public static StoreProductDetail toStoreDetail(Product product) {
+    public static StoreProductDetail toStoreDetail(Product product, Map<Long, Integer> availableStockBySkuId) {
         List<StoreSkuResponse> skus = enabledSkus(product).stream()
-                .map(sku -> new StoreSkuResponse(sku.getId(), sku.getSpecLabel(), sku.getPriceCents()))
+                .map(sku -> new StoreSkuResponse(
+                        sku.getId(),
+                        sku.getSpecLabel(),
+                        sku.getPriceCents(),
+                        availableStockBySkuId.getOrDefault(sku.getId(), 0)))
                 .toList();
         return new StoreProductDetail(
                 product.getId(),

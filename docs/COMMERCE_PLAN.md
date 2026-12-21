@@ -1,5 +1,7 @@
 # Java 电商建设方案
 
+交易阶段的模块、数据表、状态机、API、监控与部署契约见[交易与可观测性架构](COMMERCE_ARCHITECTURE.md)。Agent1 从 `AIOPS-SHOP-003` 开始，按[开发交接](../aiops/handoffs/commerce-core-agent1.md)领取。
+
 电商后端采用 Java，商城前台、运营后台、数据库和中间件共同组成业务系统，供 AIOps、CI/CD 和 ELK 使用。当前按单商户 B2C 制定首版范围，支付和物流采用模拟适配器。以下框架、组件及部署位置为候选方案，实施前按实际环境复核。
 
 ## 业务验收范围

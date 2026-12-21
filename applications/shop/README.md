@@ -1,6 +1,6 @@
-# SRE AI Lab · Java 电商（商品模块首轮贯通）
+# SRE AI Lab · Java 电商（商品与交易基础）
 
-任务：`AIOPS-SHOP-001`（Owner：Agent1）。本阶段在 `applications/shop/` 下交付可运行的 Java 电商最小闭环：运营后台登录并创建、上架商品规格，数据持久化到 MySQL，商城前台展示已上架商品。
+任务：`AIOPS-SHOP-001`、`AIOPS-SHOP-003` 与 `AIOPS-SHOP-004`（Owner：Agent1）。项目保留商品目录与运营后台，已具备买家账号、地址、购物车、SKU 库存、订单、库存预留、模拟支付、取消与超时补偿，数据持久化到 MySQL。
 
 ## 本阶段范围
 
@@ -10,10 +10,16 @@
 | 分类管理 | Flyway 初始数据包含 8 个生活品类：数码影音 / 家居生活 / 服饰配件 / 美妆个护 / 食品饮料 / 运动户外 / 母婴玩具 / 图书文创；运营可新增分类 |
 | 商品与规格 | 新建、编辑商品与可选图片；多规格（规格名称、SKU 编码、价格、启用状态）；上架 / 下架 |
 | 演示商城 | 27 个已上架演示商品、59 个启用规格、8 个品类；分类筛选、图文商品卡片、详情弹层与多规格价格；草稿和已停用规格不展示 |
-| 持久化与迁移 | MySQL + Flyway（`V1` 建表、`V2` 初始分类、`V3` 增加商品图片并写入演示目录），应用重启后数据保留 |
+| 买家身份 | 数据库账号注册、BCrypt 密码哈希、登录、退出与 `me`；ADMIN 与 CUSTOMER 使用独立认证入口和身份域，再次登录会明确替换会话身份 |
+| 地址与购物车 | 买家维护自己的地址（乐观版本控制、最多 20 条）；同一买家同一 SKU 只保留一行购物车，数量 1～99；其他买家的资源返回 404 |
+| 库存与历史 | 每个 SKU 一条库存记录，初始为零；运营按非零增量调整并保存唯一请求号流水；移除规格改为停用并保留原 ID，商城隐藏但历史购物车仍可读取且标记不可购买 |
+| 结算与订单 | 结算预览由服务端重算价格、库存和地址快照并返回报价指纹；下单确认总额与指纹，任一 SKU 不可售或库存不足时整单回滚；订单保留商品、价格、规格、图片与地址快照 |
+| 库存预留与模拟支付 | 创建订单原子预占库存并清理本次购买的购物车数量；模拟支付失败保留预留，成功时消耗预留；买家取消与 30 分钟超时补偿只释放一次；重复支付/取消不重复改变库存 |
+| 幂等与并发 | 下单和支付要求 `Idempotency-Key`，同键同内容返回原结果，同键改内容返回 409；买家行锁串行化同一买家交易，SKU、预留和库存按固定顺序加锁；最后一件由数据库锁保证只有一个买家成功 |
+| 持久化与迁移 | MySQL + Flyway（`V1` 建表、`V2` 初始分类、`V3` 演示目录与图片、`V4` 买家/地址/购物车/库存、`V5` 订单/订单项/预留/支付/幂等），应用重启后数据保留 |
 | 可观测性基础 | Actuator `/actuator/health`、`/actuator/prometheus`；请求 ID（`X-Request-Id`）响应头与日志 MDC |
 
-本阶段不包含：买家账号、购物车、订单、库存预留、支付、履约、售后、Redis、RabbitMQ、Kubernetes 清单。这些按[电商建设方案](../../docs/COMMERCE_PLAN.md)在后续阶段交付。
+当前不包含：发货履约、退款退货、售后、Redis、RabbitMQ、Kubernetes 清单。这些按[交易架构](../../docs/COMMERCE_ARCHITECTURE.md)在后续阶段交付；运营后台本阶段只读查看订单，不提供发货按钮。
 
 ## 技术栈
 
@@ -68,11 +74,13 @@ Dockerfile 构建默认使用国内源（Maven：`https://maven.aliyun.com/repos
 
 ### 集中验收步骤
 
-1. 空库初始化：首次 `docker compose up` 会创建 MySQL 数据卷 `shop-mysql-data` 与数据库 `shop`；后端启动时 Flyway 自动执行 `V1`、`V2`、`V3`。`docker compose logs backend` 应出现 `Successfully applied 3 migrations`。商城初始应有 8 个品类、27 个已上架商品；每个商品至少有 2 个启用规格并带本地 WebP 图片。
-2. 运营上架：打开运营后台登录 → 填写商品名称、商品标识（如 `aurora-x1`）、选择分类、填写一个规格（规格名称、SKU 编码、价格），可选填 `/images/` 站内图片路径或 HTTPS 图片地址 → 点击「创建商品」得到草稿 → 在右侧商品列表点击「上架」。
-3. 商城展示：打开商城前台刷新，应看到原有演示目录和新建商品卡片；在「数码影音」中可查看「星云 Studio 头戴式降噪耳机」的图片、描述与 3 个规格价格。新建草稿与停用规格不应展示。
-4. 重启持久化：执行 `docker compose restart backend`（或 `docker compose down` 后再 `docker compose up -d`，不要加 `-v`）→ 刷新商城，商品、规格与状态仍在。
-5. 可选回归：在运营后台「编辑」商品停用全部规格并尝试保存，已上架商品会被拒绝（`PRODUCT_NOT_PUBLISHABLE`）；「下架」后商城不再展示。
+1. 空库初始化：首次 `docker compose up` 会创建 MySQL 数据卷 `shop-mysql-data` 与数据库 `shop`；后端启动时 Flyway 自动执行 `V1`～`V5`。`docker compose logs backend` 应出现 `Successfully applied 5 migrations`。商城初始有 8 个品类、27 个已上架商品、59 个 SKU；数据库同时生成 59 条可用和预留均为零的库存记录。旧 V4 数据卷启动时只增量执行 V5，并保留商品、买家、地址、购物车与库存。
+2. 运营补货与上架：打开运营后台登录，在「库存调整」为「星云 Studio 头戴式降噪耳机」的任一规格输入请求号、增量 `10` 和原因并提交；再次以同一请求号、增量、原因重试应返回原结果且不重复增加。仍可创建商品并上架，移除已有规格后它以停用状态保留在原 ID。
+3. 买家隔离：在商城注册买家 A 和买家 B；买家 A 保存地址并把已补货规格加入购物车，退出后登录买家 B，不应看到 A 的地址或购物车。直接使用 A 的地址 ID 访问 B 的资源应返回 404。
+4. 商城展示：匿名可浏览商品；登录买家可在详情看到 SKU 当前库存并加入购物车，在地址/购物车弹层修改或删除自己的数据。购物车在规格停用、商品下架或库存不足时保留历史行并给出不可购买提示。
+5. 重启持久化：执行 `docker compose restart backend`（或 `docker compose down` 后再执行 `docker compose up -d`，不要加 `-v`）→ 重新登录后地址、购物车数量与库存仍在，同请求号重放仍不重复入账。
+6. 可选回归：管理员与买家可使用相同用户名，但必须从各自入口认证；买家调用 `/api/admin/**` 返回 403，管理员调用 `/api/customer/**` 也返回 403。已上架商品不能保存为启用规格为零。
+7. 交易闭环：补货后以两个买家分别把最后一个可用单位加入购物车并同时结算，只应有一个订单成功，另一个返回库存不足且不留下订单或预占。成功买家在「我的订单」依次模拟支付失败和成功：失败后仍为待支付且预留不变，成功后预留归零。另建一笔待支付订单并取消两次，库存只恢复一次。可用两个 SKU 下单后修改其中一个价格，再以旧报价指纹提交，应返回 `PRICE_CHANGED` 且库存不变。
 
 > 重置本机数据：`docker compose down -v` 会删除 MySQL 数据卷，请确认后再执行。
 
@@ -134,17 +142,30 @@ Compose 额外使用 `SHOP_DB_NAME`、`SHOP_DB_ROOT_PASSWORD`、`SHOP_MYSQL_PORT
 | --- | --- | --- | --- |
 | GET | `/api/store/categories` | 公开 | 商城分类 |
 | GET | `/api/store/products?category={slug}` | 公开 | 已上架商品卡片（可按分类过滤） |
-| GET | `/api/store/products/{slug}` | 公开 | 商品详情与启用规格 |
+| GET | `/api/store/products/{slug}` | 公开 | 商品详情、启用规格与各 SKU 当前可用库存 |
 | GET | `/api/admin/auth/csrf` | 公开 | 初始化 `XSRF-TOKEN` Cookie |
 | POST | `/api/admin/auth/login` | 公开 + CSRF | 登录并建立会话 |
 | GET | `/api/admin/auth/me` | 管理员 | 当前会话 |
 | POST | `/api/admin/auth/logout` | 公开 + CSRF | 退出并销毁会话 |
+| GET / POST | `/api/customer/auth/csrf`、`register`、`login`、`logout` | 公开 + CSRF | 初始化 CSRF、注册、登录或退出买家身份域 |
+| GET | `/api/customer/auth/me` | 买家 | 当前买家身份；区别于 ADMIN 域 |
 | GET / POST | `/api/admin/categories` | 管理员 | 分类列表 / 新增分类 |
 | GET | `/api/admin/products`、`/api/admin/products/{id}` | 管理员 | 全部商品（含草稿）与明细 |
 | POST / PUT | `/api/admin/products`、`/api/admin/products/{id}` | 管理员 | 新建 / 更新商品与完整规格集合 |
 | POST | `/api/admin/products/{id}/publish`、`/unpublish` | 管理员 | 上架 / 下架 |
+| GET | `/api/admin/inventory` | 管理员 | 全部 SKU 的启用、上架、可用与预留状态 |
+| POST | `/api/admin/inventory/{skuId}/adjustments` | 管理员 + CSRF | 按 `requestNo`、`quantityDelta`、`reason` 调整库存；同号同内容幂等，同号改内容返回 409 |
+| GET / POST / PUT / DELETE | `/api/customer/addresses`、`/{id}` | 买家 | 仅管理自己的收货地址；更新必须携带当前 `version` |
+| GET / POST | `/api/customer/cart`、`/cart/items` | 买家 | 读取购物车 / 加入 SKU，重复加入同一 SKU 累加数量 |
+| PUT / DELETE | `/api/customer/cart/items/{skuId}` | 买家 | 修改数量 / 移除自己的购物车行 |
+| POST | `/api/customer/checkout/preview` | 买家 + CSRF | 按地址与 SKU/数量返回服务端价格、库存、总额和报价指纹 |
+| POST | `/api/customer/orders` | 买家 + CSRF | Header `Idempotency-Key`；确认总额与指纹后原子创建订单并预占库存 |
+| GET | `/api/customer/orders`、`/api/customer/orders/{id}` | 买家 | 分页查看本人订单与详情；跨买家返回 404 |
+| POST | `/api/customer/orders/{id}/cancel` | 买家 + CSRF | 取消待支付订单并释放预留；重复取消返回原结果 |
+| POST | `/api/customer/orders/{id}/payments` | 买家 + CSRF | Header `Idempotency-Key`；`outcome=SUCCESS/FAILED` 模拟支付 |
+| GET | `/api/admin/orders`、`/api/admin/orders/{id}` | 管理员 | 只读查看全部订单与快照，不提供发货或退款动作 |
 
-写请求（POST/PUT）需先调用 `/api/admin/auth/csrf` 获取 Cookie，并在请求头携带 `X-XSRF-TOKEN`（前端 `src/shared/api.ts` 已自动处理）。错误响应统一为：
+买家通过 `/api/customer/auth/csrf`、`register`、`login`、`logout`、`me` 使用独立的 `CUSTOMER` 身份域；管理员继续使用 `/api/admin/auth/*` 的 `ADMIN` 身份域。写请求（POST/PUT/DELETE）需取得 `XSRF-TOKEN` Cookie，并在请求头携带 `X-XSRF-TOKEN`（前端 `src/shared/api.ts` 已自动处理）。错误响应统一为：
 
 ```json
 { "error": { "code": "PRODUCT_NOT_PUBLISHABLE", "message": "上架前至少需要一个启用的规格", "fields": null }, "requestId": "…" }
@@ -153,7 +174,7 @@ Compose 额外使用 `SHOP_DB_NAME`、`SHOP_DB_ROOT_PASSWORD`、`SHOP_MYSQL_PORT
 ## 测试与构建
 
 ```powershell
-# 后端：6 个测试（4 个 MockMvc 集成流程 + 1 个文件库重启持久化 + 1 个演示目录）
+# 后端：13 个测试（4 个原有商品流程 + 3 个交易基础 + 4 个订单交易 + 1 个文件库重启持久化 + 1 个演示目录）
 cd backend
 mvn test
 
@@ -169,13 +190,29 @@ npm run build
 - 重复商品标识、重复 SKU 编码、参数校验失败、分类不存在、规格不属于当前商品、删除接口不支持等错误处理。
 - 全部规格停用时禁止上架；已上架商品更新后无启用规格会被拒绝并回滚；停用规格不出现在商城详情。
 - 分类新增与重复校验、`X-Request-Id` 透传/校验与错误体请求 ID。
-- `PersistenceRestartTest`：两次启动 Spring 应用连接同一文件数据库，第一次创建并上架的商品在第二次启动后仍可从商城读取。
+- 买家 A/B 注册登录、地址 CRUD 与版本冲突、跨买家 404；购物车累加、更新、删除和跨买家隔离；管理员/买家同名按入口认证，显式切换角色且跨角色返回 403。
+- 库存增减、重复请求号幂等、同号改内容冲突、库存不足拒绝；规格从编辑请求移除后保留原 ID/编码并停用，商城隐藏而历史购物车仍保留。
+- `PersistenceRestartTest`：两次启动 Spring 应用连接同一文件数据库，第一次创建并上架的商品、库存 7、买家 BCrypt 账号、地址和数量 2 的购物车在第二次启动后全部可读取。
 - `SeedCatalogIntegrationTest`：V3 后商城有 8 个品类和 27 个已上架商品，全部包含图片、描述与至少 2 个启用规格；分类筛选、价格区间和单商品规格接口均可读取。
+- `OrderFlowIntegrationTest`：服务端重算报价与字段快照；下单和支付幂等重放/同键改参冲突；跨买家订单与支付 404；支付失败保留预留、成功消耗预留；买家取消重复执行只释放一次；最后一件并发仅一人成功；多 SKU 任一缺货整单回滚；价格变化拒绝旧指纹；过期补偿幂等；支付与取消竞争只有一个终态；购物车只清理本次购买数量；HTTP/CSRF 与管理员只读接口；业务 Counter/Gauge 和 `/actuator/prometheus` 实际输出。创建订单时，报价阶段即按 SKU 顺序悲观锁定库存，避免先读快照、后锁行造成过期版本比较。
+
+本轮 2026-12-21 本机实际结果：Maven `Tests run: 13, Failures: 0, Errors: 0, Skipped: 0`；`npm run build` 通过。
+
+### 真实 MySQL 8.0.28 验收
+
+- 旧 V3 库升级：迁移前为 28 个商品、60 个 SKU、27 张商品图；Flyway 应用 V4 后旧商品与 SKU 的计数、最小/最大 ID、ID 合计及内容 MD5 前后完全一致，图片仍为 27；`inventory_stock` 生成 60 行且可用/预留合计均为 0；SKU→商品外键删除规则由 CASCADE 改为 RESTRICT。
+- 空库初始化：全新 `shop_v4_empty_20261221` 应用 V1～V4 后为 8 分类、27 商品（27 张图）、59 SKU、59 条零库存记录，商城 API 返回 27 件商品。
+- API 与重启：真实注册两个买家，买家甲创建地址，买家乙访问该地址返回 404；管理员调整 SKU 库存 `0 → 12`，同请求号重放仍为 `0 → 12`；买家甲加入数量 2，商城详情显示可用库存 12。停止并重新启动后端后重新登录，地址、数量 2 的购物车、库存 12 与同请求号幂等结果均保留。
+- 本机真实版本为 MySQL `8.0.28`；Compose 的 MySQL `8.4`、S4 浏览器交互和真实浏览器视觉走查尚未在本轮执行，需在 S4 集中验收记录。
+- V4→V5 原地升级：旧 `shop` 库升级前为 V4、28 商品、60 SKU、2 买家、1 地址、1 购物车行及库存可用合计 12；执行 V5 后以上存量均保留，新增订单相关表并通过 Hibernate schema 校验。真实 HTTP 注册新买家后完成地址、购物车、报价、幂等下单、模拟失败和模拟成功支付；最终为 1 笔 `PAID` 订单、1 条 `CONSUMED` 预留，SKU 2 库存由 `12/0` 变为 `10/0`，保留 `-2/+2` 预占与 `0/-2` 消费流水，运营只读接口可见订单。后端重启后该订单、订单项、支付结果与库存仍可读取。
+- 最后一件并发：MySQL 8.0.28 上两个独立买家同时提交同一 SKU 数量 1；结果恰为一个 `201` 订单和一个 `409 STOCK_INSUFFICIENT`，竞争后仅有该订单及 1 条 `RESERVED` 预留，库存为可用 0、预留 1；取消后库存恢复为可用 1、预留 0，预留变为 `RELEASED`，流水只有一次 `ORDER_RESERVED -1/+1` 和一次 `ORDER_RELEASED +1/-1`。首次实测曾暴露“普通读取后再悲观锁定”在 MySQL `REPEATABLE READ` 下返回 500；创建报价改为从首次读取起锁库存后复测通过。
+- 支付与取消竞争：MySQL 8.0.28 上同一买家通过两个独立会话并发支付成功与取消，取消先取得终态时为 `200 CANCELLED`，支付返回 `409 ORDER_NOT_PAYABLE`；库存保持可用 1、预留 0，只产生一次释放，未出现回补与消费同时成功。
+- Prometheus 实际抓取可见 `shop_order_creations_total`、`shop_order_rejected_total`、`shop_payment_attempts_total`、`shop_order_cancelled_total`、`shop_inventory_reservations_total`、`shop_orders_current` 与 `shop_inventory_reserved_units`。当前 Prometheus client 保留 `_created` 时间戳后缀，原架构中的 `shop_order_created_total` 会冲突，故采用等价可导出名 `shop_order_creations_total`，决定见[架构决定](../../aiops/DECISIONS.md)。
 
 ## 演示数据与图片
 
 - `V3__enrich_demo_catalog.sql` 以固定商品标识和 SKU 编码写入 27 个虚构商品，覆盖数码、家居、服饰、美妆、食品、运动、玩具和图书；价格为人民币分。
-- 旧 V2 数据卷升级时会保留已有商品并追加演示目录；全新数据库会直接执行 V1～V3。已通过 MySQL 8.0.28 的 V2→V3 升级和 H2 测试验证。
+- 旧 V2 数据卷升级时会保留已有商品并追加演示目录；旧 V3 数据卷升级 V4 时保留商品、SKU 与图片并追加买家/交易基础表。已通过 MySQL 8.0.28 的 V2→V3、V3→V4 升级及 H2 空库 V1～V4 测试。
 - 27 张商品图位于 `frontend/public/images/products/`，Vite 构建后位于 `/images/products/`，运行时不依赖外部图床。图片来源、Unsplash License 与“仅作展示、不代表品牌合作或背书”的说明见该目录的 [CREDITS.md](frontend/public/images/products/CREDITS.md)。
 - 后台商品图片字段可选，支持站内 `/images/...` 路径或 HTTPS 地址；未配置图片的商品显示图形占位，不影响上架和规格功能。
 
@@ -185,4 +222,4 @@ npm run build
 - 管理员密码只在启动时以 BCrypt 哈希保存在内存，不写入数据库或日志。
 - 会话 Cookie `SHOP_SESSION` 默认 `HttpOnly`、`SameSite=Strict`；生产 HTTPS 场景将 `SHOP_COOKIE_SECURE=true`。
 - 云端 `SHOP_HTTP_BIND_ADDRESS=0.0.0.0` 只用于短期受控验收：必须同时在云安全组按访问者公网 IP `/32` 放行 TCP `8088`，不得开放 `3306` 或 `8080`。公网明文 HTTP 不用于正式环境，验收后删除规则并恢复回环绑定。
-- 当前未实现登录限流、多管理员、角色细分与操作审计，交易阶段前需按[建设方案](../../docs/COMMERCE_PLAN.md)补齐。
+- 模拟支付只接受明确的 `SUCCESS/FAILED` 结果，不连接真实渠道、不保存卡号或支付凭证；订单金额以人民币分保存。当前未实现登录限流、多管理员、发货、退款与完整业务审计，后续任务按[交易架构](../../docs/COMMERCE_ARCHITECTURE.md)补齐。

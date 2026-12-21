@@ -14,6 +14,7 @@ import com.sreai.shop.catalog.web.CatalogDtos.CategoryResponse;
 import com.sreai.shop.catalog.web.CatalogDtos.ProductRequest;
 import com.sreai.shop.catalog.web.CatalogDtos.SkuRequest;
 import com.sreai.shop.common.web.ApiException;
+import com.sreai.shop.inventory.service.InventoryService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -34,13 +35,16 @@ public class CatalogService {
     private final CategoryRepository categoryRepository;
     private final ProductRepository productRepository;
     private final ProductSkuRepository productSkuRepository;
+    private final InventoryService inventoryService;
 
     public CatalogService(CategoryRepository categoryRepository,
                           ProductRepository productRepository,
-                          ProductSkuRepository productSkuRepository) {
+                          ProductSkuRepository productSkuRepository,
+                          InventoryService inventoryService) {
         this.categoryRepository = categoryRepository;
         this.productRepository = productRepository;
         this.productSkuRepository = productSkuRepository;
+        this.inventoryService = inventoryService;
     }
 
     @Transactional(readOnly = true)
@@ -99,7 +103,9 @@ public class CatalogService {
             boolean enabled = sku.enabled() == null || sku.enabled();
             product.addSku(new ProductSku(product, sku.skuCode(), sku.specLabel(), sku.priceCents(), enabled, index * 10));
         }
-        return CatalogMapper.toAdminProduct(productRepository.saveAndFlush(product));
+        Product saved = productRepository.saveAndFlush(product);
+        inventoryService.ensureStockRows(saved.getSkus());
+        return CatalogMapper.toAdminProduct(saved);
     }
 
     @Transactional
@@ -145,14 +151,11 @@ public class CatalogService {
                 normalizeDescription(request.description()),
                 normalizeImageUrl(request.imageUrl()));
 
-        List<ProductSku> toRemove = product.getSkus().stream()
+        List<ProductSku> toDisable = product.getSkus().stream()
                 .filter(sku -> !requestedIds.contains(sku.getId()))
                 .toList();
-        for (ProductSku sku : toRemove) {
-            product.removeSku(sku);
-        }
-        if (!toRemove.isEmpty()) {
-            productSkuRepository.flush();
+        for (ProductSku sku : toDisable) {
+            product.disableSku(sku);
         }
 
         for (int index = 0; index < skus.size(); index++) {
@@ -171,7 +174,9 @@ public class CatalogService {
         if (product.getStatus() == ProductStatus.PUBLISHED && !product.hasEnabledSku()) {
             throw ApiException.conflict("PRODUCT_NOT_PUBLISHABLE", "已上架商品至少需要一个启用的规格");
         }
-        return CatalogMapper.toAdminProduct(productRepository.saveAndFlush(product));
+        Product saved = productRepository.saveAndFlush(product);
+        inventoryService.ensureStockRows(saved.getSkus());
+        return CatalogMapper.toAdminProduct(saved);
     }
 
     @Transactional

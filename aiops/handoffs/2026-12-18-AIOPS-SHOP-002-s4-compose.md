@@ -1,7 +1,7 @@
 # 2026-12-18 AIOPS-SHOP-002：S4 Docker Compose 验收环境（Java 电商商品模块）
 
 - Owner：Agent2（S4 云上实施指导）。Agent1 已完成应用侧适配与交接。
-- 状态：`IN_PROGRESS`。方案与交接已准备，用户尚未在 S4 执行任何变更。
+- 状态：`REVIEW`。2026-12-21 用户确认已完成 S4 验收且应用能够正常启动；待确认临时公网入口已关闭、前端恢复回环绑定、容器保留或回滚及 S4 基线信息后结案。
 - 目标：在空闲且独立的 S4 上用 Docker Compose 运行 `mysql:8.4 + backend + frontend`，用浏览器验收 `AIOPS-SHOP-001`（后台登录→创建并上架商品规格→商城展示→重启后数据保留），同时验证 Dockerfile、Compose 与 Nginx 配置。不触碰 S1–S3 Kubernetes 集群；临时只对访问者公网 IP `/32` 放行前端 TCP `8088`，不开放其他业务端口。
 - 目标机器与身份：S4（OpenCloudOS 9.6，独立，不接入 S1–S3 私网）；root 终端（通过 SSH 做服务器运维）。应用部署目录 `/opt/sre-ai-lab`。
 - 写集：S4 的 Docker 安装与配置、`/opt/sre-ai-lab`、`applications/shop/`（Agent1 已改）、任务/项目/全局状态与交接。真实 IP、SSH 目标和轩辕镜像 ID 一律用占位符，只在你的本机/服务器上替换，不回传、不入库。
