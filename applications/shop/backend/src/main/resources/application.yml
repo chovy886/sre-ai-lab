@@ -31,6 +31,8 @@ server:
     include-message: never
 
 management:
+  server:
+    port: ${SHOP_MANAGEMENT_PORT:9091}
   endpoints:
     web:
       exposure:
@@ -43,11 +45,15 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+    distribution:
+      slo:
+        http.server.requests: 50ms,100ms,250ms,500ms,1s,2s,5s
 
 info:
   app:
     name: SRE 商城
-    stage: shop-001-catalog
+    version: ${SHOP_APP_VERSION:0.1.0}
+    stage: shop-006-observability
 
 shop:
   admin:
@@ -55,5 +61,11 @@ shop:
     password: ${SHOP_ADMIN_PASSWORD:}
 
 logging:
-  pattern:
-    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{requestId:-}] %logger{36} - %msg%n"
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: sre-shop
+        version: ${SHOP_APP_VERSION:0.1.0}
+        environment: ${SHOP_ENV:local}

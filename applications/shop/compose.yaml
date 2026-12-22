@@ -46,11 +46,15 @@ services:
       SHOP_DB_PASSWORD: ${SHOP_DB_PASSWORD:?请在 applications/shop/.env 中设置 SHOP_DB_PASSWORD}
       SHOP_ADMIN_USERNAME: ${SHOP_ADMIN_USERNAME:-admin}
       SHOP_ADMIN_PASSWORD: ${SHOP_ADMIN_PASSWORD:?请在 applications/shop/.env 中设置 SHOP_ADMIN_PASSWORD}
+      SHOP_MANAGEMENT_PORT: 9091
     depends_on:
       mysql:
         condition: service_healthy
     ports:
       - "127.0.0.1:${SHOP_BACKEND_PORT:-8080}:8080"
+      - "127.0.0.1:${SHOP_MANAGEMENT_HOST_PORT:-9091}:9091"
+    expose:
+      - "9091"
 
   frontend:
     build:

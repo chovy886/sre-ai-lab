@@ -1,6 +1,6 @@
 # SRE AI Lab · Java 电商（商品、交易与售后）
 
-任务：`AIOPS-SHOP-001`、`AIOPS-SHOP-003`、`AIOPS-SHOP-004` 与 `AIOPS-SHOP-005`（Owner：Agent1）。项目保留商品目录与运营后台，已具备买家账号、地址、购物车、SKU 库存、订单、库存预留、模拟支付、取消与超时补偿、整单发货收货、全额退款退货与运营审计，数据持久化到 MySQL。
+任务：`AIOPS-SHOP-001`、`AIOPS-SHOP-003`～`006`（Owner：Agent1）。项目保留商品目录与运营后台，已具备买家账号、地址、购物车、SKU 库存、订单、库存预留、模拟支付、取消与超时补偿、整单发货收货、全额退款退货、运营审计和应用观测，数据持久化到 MySQL。
 
 ## 本阶段范围
 
@@ -20,7 +20,7 @@
 | 运营审计 | 下单、支付成功/失败、取消、超时关闭、库存调整、发货、确认收货、退款申请/审核/驳回/退货物流/入库/完成均写入脱敏审计事件；运营可按动作、对象类型与对象 ID 分页筛选 |
 | 幂等与并发 | 下单和支付要求 `Idempotency-Key`，同键同内容返回原结果，同键改内容返回 409；买家行锁串行化同一买家交易，SKU、预留和库存按固定顺序加锁；最后一件由数据库锁保证只有一个买家成功 |
 | 持久化与迁移 | MySQL + Flyway（`V1` 建表、`V2` 初始分类、`V3` 演示目录与图片、`V4` 买家/地址/购物车/库存、`V5` 订单/订单项/预留/支付/幂等、`V6` 发货/退款/审计），应用重启后数据保留 |
-| 可观测性基础 | Actuator `/actuator/health`、`/actuator/prometheus`；请求 ID（`X-Request-Id`）响应头与日志 MDC |
+| 应用观测 | 管理端口 `9091` 与业务端口隔离；`/actuator/health`、`/actuator/prometheus`；业务 HTTP SLO 直方图、结构化 ECS JSON 访问日志、请求 ID、业务 Counter/Gauge 和快照新鲜度；Nginx 对 `/actuator` 返回 404 |
 
 当前不包含：真实支付渠道、拆单与部分退款、Redis、RabbitMQ、Kubernetes 清单。这些按[交易架构](../../docs/COMMERCE_ARCHITECTURE.md)在后续阶段交付；物流、支付与退款均为演示/模拟实现。
 
@@ -28,7 +28,7 @@
 
 - 后端：Java 21、Spring Boot 3.5.16、Spring Security、Spring Data JPA、Flyway、MySQL 8.x；测试使用 H2（MySQL 兼容模式）+ MockMvc。
 - 前端：Vue 3.5、TypeScript 5.9、Vite 8；两个 HTML 入口共用 API 客户端与样式。
-- 运行：Docker Compose（MySQL 8.4 + 后端 + Nginx 托管前端并反代 `/api`、`/actuator`）。
+- 运行：Docker Compose（MySQL 8.4 + 后端 + Nginx 托管前端并只反代 `/api`，拒绝 `/actuator`）。
 
 ## 目录结构
 
@@ -37,7 +37,8 @@ applications/shop/
 ├── compose.yaml            # mysql + backend + frontend 本机一键启动
 ├── .env.example            # 本机演示环境变量模板（复制为 .env 使用）
 ├── backend/                # Spring Boot 后端、Flyway 迁移、测试、Dockerfile
-└── frontend/               # Vue 双入口、Nginx、Dockerfile、public/images/products 本地演示图片
+├── frontend/               # Vue 双入口、Nginx、Dockerfile、public/images/products 本地演示图片
+└── loadtest/               # k6 浏览/购买模拟流量与运行说明
 ```
 
 ## 快速开始（Docker Compose）
@@ -57,8 +58,8 @@ docker compose ps
 | --- | --- |
 | 商城前台 | http://localhost:8088/ |
 | 运营后台 | http://localhost:8088/admin.html |
-| 后端健康检查 | http://localhost:8080/actuator/health |
-| Prometheus 指标 | http://localhost:8080/actuator/prometheus |
+| 后端管理健康检查（仅宿主回环） | http://127.0.0.1:9091/actuator/health |
+| Prometheus 指标（仅宿主回环） | http://127.0.0.1:9091/actuator/prometheus |
 
 管理员账号来自 `.env` 中的 `SHOP_ADMIN_USERNAME` / `SHOP_ADMIN_PASSWORD`（示例值 `admin` / `shop-admin-local-123` 仅用于本机演示，请按需修改；`.env` 已被 `.gitignore` 忽略）。
 
@@ -121,7 +122,7 @@ npm install
 npm run dev
 ```
 
-开发地址：商城 http://localhost:5173/ ，运营后台 http://localhost:5173/admin.html 。Vite 已将 `/api`、`/actuator` 代理到 `http://localhost:8080`。
+开发地址：商城 http://localhost:5173/ ，运营后台 http://localhost:5173/admin.html 。Vite 将 `/api` 代理到业务端口 `http://localhost:8080`，将 `/actuator` 代理到管理端口 `http://localhost:9091`。
 
 ## 配置项
 
@@ -134,11 +135,41 @@ npm run dev
 | `SHOP_ADMIN_PASSWORD` | 无（必填） | 运营管理员密码，至少 8 个字符，否则启动失败 |
 | `SHOP_COOKIE_SECURE` | `false` | 启用 HTTPS 后设为 `true`，会话 Cookie 仅经 HTTPS 发送 |
 | `SERVER_PORT` | `8080` | 后端监听端口 |
+| `SHOP_MANAGEMENT_PORT` | `9091` | 后端 Actuator 管理端口，业务端口不提供 Actuator 端点 |
+| `SHOP_MANAGEMENT_HOST_PORT` | `9091` | Compose 将管理端口绑定到宿主的端口，宿主侧固定只绑定 `127.0.0.1` |
 | `SHOP_MAVEN_MIRROR_URL` | `https://maven.aliyun.com/repository/public` | 可选，Docker 构建后端时的 Maven 镜像 |
 | `SHOP_NPM_REGISTRY` | `https://registry.npmmirror.com` | 可选，Docker 构建前端时的 npm 镜像 |
 | `SHOP_HTTP_BIND_ADDRESS` | `127.0.0.1` | 可选，Compose 前端入口的宿主绑定地址；受控云验收时才临时设为 `0.0.0.0` |
 
-Compose 额外使用 `SHOP_DB_NAME`、`SHOP_DB_ROOT_PASSWORD`、`SHOP_MYSQL_PORT`、`SHOP_BACKEND_PORT`、`SHOP_HTTP_PORT`、`SHOP_HTTP_BIND_ADDRESS` 控制数据库名与宿主端口映射；数据库与后端端口始终只绑定 `127.0.0.1`，前端默认也只绑定 `127.0.0.1`。
+Compose 额外使用 `SHOP_DB_NAME`、`SHOP_DB_ROOT_PASSWORD`、`SHOP_MYSQL_PORT`、`SHOP_BACKEND_PORT`、`SHOP_MANAGEMENT_HOST_PORT`、`SHOP_HTTP_PORT`、`SHOP_HTTP_BIND_ADDRESS` 控制数据库名与宿主端口映射；数据库、后端业务端口和管理端口始终只绑定 `127.0.0.1`，前端默认也只绑定 `127.0.0.1`。
+
+## 应用观测与模拟流量
+
+管理端口在容器内为 `9091`，暴露 `health`、`info`、`prometheus`；Compose 只映射到宿主机回环。业务 Nginx 对 `/actuator` 及其子路径返回 404，因此受控开放前端 `8088` 不会顺带公开管理端点。正式 Kubernetes 部署由 `AIOPS-SHOP-007` 创建仅集群内可达的管理 Service，Prometheus 抓取 `backend.shop.svc.cluster.local:9091/actuator/prometheus`。
+
+验证本机 Compose：
+
+```bash
+curl -fsS http://127.0.0.1:9091/actuator/prometheus | grep -E 'shop_|http_server_requests_seconds_bucket|hikaricp_connections|jvm_memory'
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/actuator/prometheus
+# 预期：8088 返回 404；9091 返回指标文本
+```
+
+业务 HTTP 指标名为 `http_server_requests_seconds_*`，初始 SLO bucket 为 `0.05/0.1/0.25/0.5/1/2/5` 秒；`uri` 使用路由模板并排除 `/actuator`。业务指标沿用交易阶段已验证的名称：`shop_order_creations_total`、`shop_order_rejected_total`、`shop_payment_attempts_total`、`shop_order_cancelled_total`、`shop_inventory_reservations_total`、`shop_orders_current`、`shop_inventory_reserved_units`、`shop_refund_completed_total`，并新增 `shop_business_snapshot_last_success_timestamp_seconds`。快照聚合失败时保留上次成功时间和旧 Gauge。
+
+日志为 ECS JSON。每次 `/api/` 请求输出一条 `com.sreai.shop.access` 日志，包含 `requestId`、`httpMethod`、路由模板 `route`、`httpStatus`、`durationMs` 和错误时的 `errorCode`；不读取或复制请求体、查询串、Cookie、Authorization 或任意响应正文。响应仍返回 `X-Request-Id`。
+
+流量脚本与参数见 [loadtest/README.md](loadtest/README.md)。默认只从本机或 S4 回环入口人工启动，10 分钟到期退出；不要为了流量实验开放管理端口或数据库端口。
+
+`AIOPS-SHOP-006` 的集群接线候选位于 [aiops/manifests/shop](../../aiops/manifests/shop/)：
+
+- `prometheus-shop-scrape.yaml`：`shop-backend` 管理端口抓取片段；
+- `grafana-shop-dashboards.patch.yaml`：业务概览、HTTP/JVM/连接池、MySQL 与容器关联三页，合并进现有 `grafana-dashboard-hosts`；
+- `prometheus-shop-alerts.yaml`：采集、探测、5xx、P95、Hikari pending 与快照过期规则。
+
+这些文件是 `AIOPS-SHOP-007` 的部署输入，当前没有直接修改集群。
+
+2026-12-22 另用临时 H2 后端与 k6 `v2.4.0` 做了短时冒烟：浏览模式 4 秒 1 请求/秒、失败率 0；购买模式 7 秒目标 5 请求/秒，完成 4 笔合成买家购买、36 个 HTTP 请求、失败率 0，专用测试 SKU 库存 `100 → 96`，管理端口显示 `shop_order_creations_total{traffic_source="simulator"} 4` 与 `shop_payment_attempts_total{result="success"} 4`。k6 v2.4.0 在带 `retries` 的 GET 上不返回可读的 `response.cookies`，脚本仅对读取 CSRF 的请求禁用自动重试并改从 VU Cookie Jar 取值；普通浏览 GET 仍保留有限重试。上述为短时冒烟，不等同于 10 分钟基线或 S2 集群面板验收。
 
 ## API 摘要
 
@@ -187,7 +218,7 @@ Compose 额外使用 `SHOP_DB_NAME`、`SHOP_DB_ROOT_PASSWORD`、`SHOP_MYSQL_PORT
 ## 测试与构建
 
 ```powershell
-# 后端：16 个测试（4 个原有商品流程 + 3 个交易基础 + 4 个订单交易 + 3 个履约退款审计 + 1 个文件库重启持久化 + 1 个演示目录）
+# 后端：18 个测试（4 个原有商品流程 + 3 个交易基础 + 4 个订单交易 + 3 个履约退款审计 + 1 个文件库重启持久化 + 1 个演示目录 + 1 个访问日志 + 1 个管理端口与指标）
 cd backend
 mvn test
 
@@ -207,10 +238,12 @@ npm run build
 - 库存增减、重复请求号幂等、同号改内容冲突、库存不足拒绝；规格从编辑请求移除后保留原 ID/编码并停用，商城隐藏而历史购物车仍保留。
 - `PersistenceRestartTest`：两次启动 Spring 应用连接同一文件数据库，第一次创建并上架的商品、库存 7、买家 BCrypt 账号、地址和数量 2 的购物车在第二次启动后全部可读取。
 - `SeedCatalogIntegrationTest`：V3 后商城有 8 个品类和 27 个已上架商品，全部包含图片、描述与至少 2 个启用规格；分类筛选、价格区间和单商品规格接口均可读取。
-- `OrderFlowIntegrationTest`：服务端重算报价与字段快照；下单和支付幂等重放/同键改参冲突；跨买家订单与支付 404；支付失败保留预留、成功消耗预留；买家取消重复执行只释放一次；最后一件并发仅一人成功；多 SKU 任一缺货整单回滚；价格变化拒绝旧指纹；过期补偿幂等；支付与取消竞争只有一个终态；购物车只清理本次购买数量；HTTP/CSRF 与管理员只读接口；业务 Counter/Gauge 和 `/actuator/prometheus` 实际输出。创建订单时，报价阶段即按 SKU 顺序悲观锁定库存，避免先读快照、后锁行造成过期版本比较。
+- `OrderFlowIntegrationTest`：服务端重算报价与字段快照；下单和支付幂等重放/同键改参冲突；跨买家订单与支付 404；支付失败保留预留、成功消耗预留；买家取消重复执行只释放一次；最后一件并发仅一人成功；多 SKU 任一缺货整单回滚；价格变化拒绝旧指纹；过期补偿幂等；支付与取消竞争只有一个终态；购物车只清理本次购买数量；HTTP/CSRF 与管理员只读接口；业务 Counter/Gauge。创建订单时，报价阶段即按 SKU 顺序悲观锁定库存，避免先读快照、后锁行造成过期版本比较。
 - `FulfillmentRefundIntegrationTest`：已支付订单整单发货、确认收货、已完成订单退货退款全链路；重复发货/收货/审核/退货物流/入库不重复变更库存与支付记录；未发货退款审核通过直接退款并回补库存；驳回后补充原因沿用同一申请重提；处理中退款阻止发货与收货；跨买家确认收货、退款与退货为 404；待退货状态不能驳回；HTTP 层校验买家调用运营售后接口 403、运营接口仅 ADMIN、缺少 `Idempotency-Key` 返回 400、越权订单返回 404、审计事件按动作/对象过滤；`shop.refund.completed{stage}` 指标与 `REFUND_RESTOCK` 唯一流水。
+- `AccessLogIntegrationTest`：实际过滤器写入 MDC 的请求 ID、方法、路由模板、状态、耗时与错误码正确；查询串、Authorization 与 Cookie 值不会进入访问日志。
+- `ObservabilityEndpointIntegrationTest`：真实随机业务端口与管理端口同时启动；业务端口请求 `/actuator/prometheus` 为 404，管理端口抓取为 200；输出含 `0.05/0.1` SLO bucket、`/api/store/categories` 路由和快照新鲜度 Gauge，管理探针不进入业务 HTTP 指标。
 
-本轮 2026-12-21 本机实际结果：Maven `Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`；`npm run build` 通过（`vue-tsc --noEmit` + Vite 生产构建）。
+本轮 2026-12-22 本机实际结果：Maven `Tests run: 18, Failures: 0, Errors: 0, Skipped: 0`；前端生产构建沿用上一轮通过结果，本轮未改前端源码。本机没有 Docker 与 k6，因此未实际运行 10 分钟脚本，也未导入 Grafana 或修改集群 Prometheus/Alertmanager；由 `AIOPS-SHOP-007` 在 S2 接线后集中验收。
 
 ### 真实 MySQL 8.0.28 验收
 

@@ -12,3 +12,9 @@ shop:
   admin:
     username: admin
     password: test-admin-password
+
+management:
+  server:
+    # Test contexts keep the management actuator on the isolated MockMvc
+    # application context instead of reserving the production port 9091.
+    port: 0

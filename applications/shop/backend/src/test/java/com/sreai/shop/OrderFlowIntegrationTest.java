@@ -64,10 +64,8 @@ import java.util.concurrent.Future;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -252,10 +250,9 @@ class OrderFlowIntegrationTest {
         assertThat(meterRegistry.get("shop.orders.current").tag("status", "paid").gauge().value()).isEqualTo(1);
         assertThat(meterRegistry.get("shop.orders.current").tag("status", "cancelled").gauge().value()).isEqualTo(1);
         assertThat(meterRegistry.get("shop.inventory.reserved.units").gauge().value()).isZero();
-        mockMvc.perform(get("/actuator/prometheus"))
-                .andExpect(status().isOk())
-                .andExpect(content().string(containsString("shop_order_creations_total")))
-                .andExpect(content().string(containsString("shop_inventory_reserved_units")));
+        assertThat(meterRegistry.find("shop.order.creations").tag("traffic_source", "browser").counter())
+                .isNotNull();
+        assertThat(meterRegistry.find("shop.inventory.reserved.units").gauge()).isNotNull();
     }
 
     @Test

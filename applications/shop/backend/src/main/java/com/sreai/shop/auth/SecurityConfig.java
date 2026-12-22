@@ -102,9 +102,11 @@ public class SecurityConfig {
                         .anyRequest().denyAll())
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, ex) ->
-                                errors.write(response, HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", "未登录或会话已过期"))
+                                errors.write(request, response, HttpStatus.UNAUTHORIZED,
+                                        "UNAUTHENTICATED", "未登录或会话已过期"))
                         .accessDeniedHandler((request, response, ex) ->
-                                errors.write(response, HttpStatus.FORBIDDEN, "FORBIDDEN", "没有访问权限或请求令牌无效")))
+                                errors.write(request, response, HttpStatus.FORBIDDEN,
+                                        "FORBIDDEN", "没有访问权限或请求令牌无效")))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)

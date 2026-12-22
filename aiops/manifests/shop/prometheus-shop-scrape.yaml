@@ -1,0 +1,15 @@
+# Candidate fragment for the existing Prometheus scrape_configs list.
+# AIOPS-SHOP-007 owns merging, validation, reload and network isolation checks.
+# The target must be the backend's internal management Service on port 9091,
+# never the public 8088 frontend or the 8080 business port.
+- job_name: shop-backend
+  scrape_interval: 15s
+  scrape_timeout: 5s
+  metrics_path: /actuator/prometheus
+  static_configs:
+    - targets:
+        - backend.shop.svc.cluster.local:9091
+      labels:
+        service: sre-shop
+        component: backend
+        namespace: shop

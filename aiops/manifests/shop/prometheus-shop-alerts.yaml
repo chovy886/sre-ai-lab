@@ -1,0 +1,122 @@
+# Candidate plain Prometheus rule groups. AIOPS-SHOP-007 owns mounting,
+# rule_files wiring, promtool validation, Alertmanager routing and acceptance.
+groups:
+  - name: shop-commerce
+    interval: 30s
+    rules:
+      - alert: ShopBackendTargetDown
+        expr: up{job="shop-backend"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          service: sre-shop
+          component: backend
+        annotations:
+          summary: "商城后端采集目标不可用"
+          description: "Prometheus 连续 2 分钟无法抓取 shop-backend 管理端口。"
+          owner: "Agent2 运维值班；应用阈值由 Agent1 维护"
+          impact: "无法判断商城健康、流量与资源状态，现有容器也可能已经异常。"
+          locate: "检查 up{job=\"shop-backend\"}、backend Pod/Service、9091 抓取链路与最近发布。"
+          recovery: "目标连续恢复 up=1，且 backend-management Service 的 metrics 探针成功。"
+
+      - alert: ShopBusinessProbeFailed
+        expr: probe_success{job="shop-business-probe"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: sre-shop
+          component: entry
+        annotations:
+          summary: "商城买家入口业务探测失败"
+          description: "独立业务探测连续 2 分钟失败，问题可能发生在 DNS、入口、Nginx 或后端。"
+          owner: "Agent2 运维值班；探测目标由 Agent1 与 Agent2 在部署时确定"
+          impact: "买家可能无法打开商城、浏览商品或访问 API。"
+          locate: "查看 probe_success、入口 Ingress/Service、Nginx 日志和后端 http_server_requests_seconds_count。"
+          recovery: "业务探测连续 2 分钟成功，公网或受控入口可完成只读商品请求。"
+
+      - alert: ShopHttp5xxRatioHigh
+        expr: |
+          (
+            (
+              sum(rate(http_server_requests_seconds_count{job="shop-backend",status=~"5.."}[5m]))
+              /
+              sum(rate(http_server_requests_seconds_count{job="shop-backend"}[5m]))
+            ) > 0.05
+          )
+          and on()
+          (
+            sum(increase(http_server_requests_seconds_count{job="shop-backend"}[5m])) >= 20
+          )
+        for: 5m
+        labels:
+          severity: critical
+          service: sre-shop
+          component: backend
+        annotations:
+          summary: "商城后端 5xx 比例超过 5%"
+          description: "5 分钟窗口至少有 20 个请求，且 5xx 比例连续 5 分钟高于 5%。"
+          owner: "Agent2 运维值班；应用阈值由 Agent1 维护"
+          impact: "下单、支付或查询请求失败，可能伴随数据库、连接池或应用异常。"
+          locate: "按 uri/status 查看 5xx、应用 errorCode 日志、JVM 与 Hikari 面板，并用 requestId 定位请求。"
+          recovery: "请求量满足窗口条件时 5xx 比例回落到 5% 以下并保持 5 分钟。"
+
+      - alert: ShopHttpP95LatencyHigh
+        expr: |
+          (
+            histogram_quantile(
+              0.95,
+              sum by (le) (
+                rate(http_server_requests_seconds_bucket{job="shop-backend"}[5m])
+              )
+            ) > 1
+          )
+          and on()
+          (
+            sum(increase(http_server_requests_seconds_count{job="shop-backend"}[5m])) >= 100
+          )
+        for: 5m
+        labels:
+          severity: warning
+          service: sre-shop
+          component: backend
+        annotations:
+          summary: "商城后端 P95 延迟超过 1 秒"
+          description: "5 分钟窗口至少有 100 个请求，且 P95 延迟连续 5 分钟高于 1 秒。"
+          owner: "Agent2 运维值班；应用阈值由 Agent1 维护"
+          impact: "浏览、结算或支付响应明显变慢，可能继续恶化成超时。"
+          locate: "按 uri 查看 P95、JVM GC/线程、Hikari pending/acquire，以及 MySQL 连接与锁等待。"
+          recovery: "满足请求量条件时 P95 回落到 1 秒以下并保持 5 分钟。"
+
+      - alert: ShopHikariPendingConnections
+        expr: max(hikaricp_connections_pending{job="shop-backend"}) > 0
+        for: 2m
+        labels:
+          severity: warning
+          service: sre-shop
+          component: database-pool
+        annotations:
+          summary: "商城数据库连接池出现等待"
+          description: "Hikari pending 连接数连续 2 分钟大于零，应用线程正在等待数据库连接。"
+          owner: "Agent2 运维值班；应用阈值由 Agent1 维护"
+          impact: "请求延迟升高，支付和下单等事务可能超时。"
+          locate: "联合查看 Hikari active/pending、MySQL Threads_running、连接上限、锁等待和慢查询。"
+          recovery: "pending 连续 2 分钟恢复为 0，且请求延迟回落。"
+
+      - alert: ShopBusinessSnapshotStale
+        expr: |
+          time()
+          -
+          max(shop_business_snapshot_last_success_timestamp_seconds{job="shop-backend"})
+          > 90
+        for: 1m
+        labels:
+          severity: warning
+          service: sre-shop
+          component: application
+        annotations:
+          summary: "商城业务聚合快照超过 90 秒未刷新"
+          description: "订单状态或预留库存 Gauge 可能已过期；失败刷新按设计保留旧值和时间。"
+          owner: "Agent2 运维值班；应用阈值由 Agent1 维护"
+          impact: "业务面板中的当前订单状态与预留库存不再可信，Counter 和数据库原始交易仍可用于核对。"
+          locate: "检查快照新鲜度、应用日志中的 Unable to refresh shop business gauges、数据库连接与慢查询。"
+          recovery: "快照时间重新推进到 90 秒以内，Gauge 值与数据库聚合一致。"

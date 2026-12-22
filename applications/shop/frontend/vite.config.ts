@@ -3,9 +3,10 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 const backend = 'http://localhost:8080'
+const management = 'http://localhost:9091'
 const proxy = {
   '/api': { target: backend, changeOrigin: true },
-  '/actuator': { target: backend, changeOrigin: true },
+  '/actuator': { target: management, changeOrigin: true },
 }
 
 export default defineConfig({

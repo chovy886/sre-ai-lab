@@ -1,6 +1,7 @@
 package com.sreai.shop.common.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
@@ -19,10 +20,12 @@ public class SecurityErrorWriter {
         this.objectMapper = objectMapper;
     }
 
-    public void write(HttpServletResponse response, HttpStatus status, String code, String message) throws IOException {
+    public void write(HttpServletRequest request, HttpServletResponse response, HttpStatus status,
+                      String code, String message) throws IOException {
         if (response.isCommitted()) {
             return;
         }
+        request.setAttribute(RequestLoggingFilter.ERROR_CODE_ATTRIBUTE, code);
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());

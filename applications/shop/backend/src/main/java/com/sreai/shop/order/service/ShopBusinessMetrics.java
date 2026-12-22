@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -31,6 +32,7 @@ public class ShopBusinessMetrics {
     private final JdbcTemplate jdbcTemplate;
     private final Map<String, AtomicLong> orderCounts = new ConcurrentHashMap<>();
     private final AtomicLong reservedUnits = new AtomicLong();
+    private final AtomicLong snapshotLastSuccessSeconds = new AtomicLong();
 
     public ShopBusinessMetrics(MeterRegistry registry, JdbcTemplate jdbcTemplate) {
         this.registry = registry;
@@ -44,6 +46,11 @@ public class ShopBusinessMetrics {
         }
         Gauge.builder("shop.inventory.reserved.units", reservedUnits, AtomicLong::get)
                 .description("Units currently reserved by unpaid orders")
+                .register(registry);
+        Gauge.builder("shop.business.snapshot.last.success.timestamp",
+                        snapshotLastSuccessSeconds, AtomicLong::get)
+                .description("Unix timestamp of the last successful business snapshot refresh")
+                .baseUnit("seconds")
                 .register(registry);
     }
 
@@ -69,6 +76,7 @@ public class ShopBusinessMetrics {
             Long reserved = jdbcTemplate.queryForObject(
                     "select coalesce(sum(reserved), 0) from inventory_stock", Long.class);
             reservedUnits.set(reserved == null ? 0L : reserved);
+            snapshotLastSuccessSeconds.set(Instant.now().getEpochSecond());
         } catch (RuntimeException ex) {
             log.warn("Unable to refresh shop business gauges: {}", ex.getMessage());
         }

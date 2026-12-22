@@ -4,17 +4,50 @@
 | --- | --- |
 | 项目和任务 | AIOps，AIOPS-SHOP-003 至 008，见[任务表](../TASKS.md) |
 | 原 Owner 与接手者 | Agent3 提供架构，Agent1 为 003～006、008 的开发 Owner，领取时记录接手与分支 |
-| 状态和基线 | 003 REVIEW、004 REVIEW、005 REVIEW；实际分支 `main`，开发基线 `db5b689`。003～004 已随 `fda5fde` 提交推送，运营后台快捷导航与商品分页已随 `db5b689` 提交推送；005 已在本机完成开发与验证，改动保留在工作区待用户验收后统一提交 |
-| 已完成 | 商品模块可运行；003 的买家身份域、地址、持久化购物车、库存/幂等流水、SKU 停用保留、V4 迁移及前后台界面已提交；004 的报价、订单快照、库存预留、模拟支付、取消、超时补偿、订单页面和业务指标已提交；005 的整单发货收货、未发货直接退款、退货入库退款、拒绝重提、库存回补、运营审计、V6 迁移及前后台页面已在工作区完成；自动化与真实 MySQL 8.0.28 本地验收通过 |
-| 下一步 | 由用户在 S4 拉取并重建后端的发包（`docker compose build backend frontend`、`docker compose up -d`）完成 V6 升级与前后端集中验收；随后进入 006 应用观测、模拟流量与面板 |
+| 状态和基线 | 003 DONE、004 DONE、005 DONE、006 REVIEW；实际分支 `main`，006 开发基线 `3d791f1`。003～004 已随 `fda5fde` 提交推送，运营后台快捷导航与商品分页已随 `db5b689` 提交推送，005 已随 `3d791f1` 提交推送；006 的本地实现和短时 k6 冒烟已完成但尚未提交。用户确认 S4 集中验收通过，少量非阻塞 bug 待补充细节后另立修复项 |
+| 已完成 | 商品模块可运行；003 的买家身份域、地址、持久化购物车、库存/幂等流水、SKU 停用保留、V4 迁移及前后台界面已提交；004 的报价、订单快照、库存预留、模拟支付、取消、超时补偿、订单页面和业务指标已提交；005 的整单发货收货、未发货直接退款、退货入库退款、拒绝重提、库存回补、运营审计、V6 迁移及前后台页面已提交；自动化、真实 MySQL 8.0.28 与 S4 集中验收通过；006 已交付管理端口隔离、HTTP SLO 直方图、ECS JSON 访问日志、快照新鲜度 Gauge、k6 浏览/购买脚本、三页面板、抓取片段与六条告警候选 |
+| 下一步 | `AIOPS-SHOP-006` 待用户在 S4 运行 10 分钟流量基线并回传承包证据，或直接进入 `AIOPS-SHOP-007` 由 Agent2 在 S2 部署并接线；007 实施后核对三页面板查询、告警与恢复；少量非阻塞 bug 待用户补充现象后另立修复项 |
 | 设计依据 | [交易与可观测性架构](../../docs/COMMERCE_ARCHITECTURE.md) |
 | 写集 | 003～006、008 使用 applications/shop/、任务/项目/全局状态及本任务交接；006 可新增 aiops/manifests/shop/ 下的监控候选配置，沿用现有面板 provisioning |
 | 实施 Owner | Agent2 负责 007，用户执行 S2 及网络变更，开始时再登记准确清单和实施写集 |
-| 验证 | 2026-12-21：后端 16 项通过；`npm run build` 通过；MySQL 8.0.28 上 V3→V4、V4→V5、V5→V6 保真升级，跨买家隔离、库存幂等、单请求购买支付、后端重启持久化、最后一件真实并发、支付/取消竞态及真实 HTTP 履约退货退款闭环通过；S4/8.4/浏览器未执行 |
+| 验证 | 2026-12-22：后端 18 项通过；前端 `npm run build` 通过；k6 `v2.4.0` 短时浏览与完整购买冒烟失败率 0；MySQL 8.0.28 上 V3→V4、V4→V5、V5→V6 保真升级及交易/售后闭环通过；用户确认 S4 集中验收通过，少量非阻塞 bug 待补充细节。006 的 10 分钟流量、集群抓取和面板实查仍待 S4/S2 |
+
+## AIOPS-SHOP-006 交付与待验收
+
+2026-12-22，Agent1 在 `main` 上以 `3d791f1` 为开发基线完成应用侧观测与部署候选；写集为 `applications/shop/`、`aiops/manifests/shop/`、任务/项目/全局状态和本交接。用户尚未要求提交，改动保留在工作区。
+
+### 已交付
+
+| 范围 | 内容 | 本地证据 |
+| --- | --- | --- |
+| 端口与安全边界 | Spring Boot 管理端口为 `SHOP_MANAGEMENT_PORT`（默认 `9091`），业务端口仍为 `8080`；Compose 将 `9091` 映射为宿主 `127.0.0.1`；Nginx 对 `/actuator` 及子路径返回 404；Vite 开发代理分开指向业务和管理端口 | `ObservabilityEndpointIntegrationTest` 同时启动真实随机业务/管理端口：业务端口 `/actuator/prometheus` 为 404，管理端口为 200，`/actuator/info` 为 200 |
+| HTTP 指标 | `http_server_requests_seconds_*` 开启 SLO histogram，边界 `0.05/0.1/0.25/0.5/1/2/5` 秒；MeterFilter 排除 `uri` 以 `/actuator` 开头的记录；路由使用模板 | 同一集成测试实际抓取到 histogram bucket（含 `le="0.05"`、`le="0.1"`）、`uri="/api/store/categories"`，且无业务 `/actuator` 序列 |
+| 结构化日志 | 控制台改为 ECS JSON，服务名/版本/环境由配置注入；每个 `/api/` 请求输出一条 `com.sreai.shop.access`，MDC 包含 requestId、httpMethod、route、httpStatus、durationMs、errorCode；不读取或输出查询串、请求体、Cookie、Authorization 或任意响应正文 | `AccessLogIntegrationTest` 验证 200 与 401 事件字段；带敏感标记的 query/header/cookie 未进入事件；`GlobalExceptionHandler` 与 `SecurityErrorWriter` 均写入受控错误码 |
+| 业务快照新鲜度 | 新增 `shop_business_snapshot_last_success_timestamp_seconds`；仅在订单/库存聚合成功后推进，失败保留上次时间与旧 Gauge | Prometheus 抓取测试看到该指标；原聚合异常处理和 Counter 去重规则未变 |
+| k6 脚本 | `browse.js` 每次迭代恰发 1 个 GET，默认 1 请求/秒；`purchase.js` 以 9 个正常路径请求组成注册→地址→购物车→报价→下单→支付闭环，默认每 9 秒一笔、均值约 1 请求/秒；两者 10m、2 VU、5s timeout、读重试 1、runId、合成买家、`X-Shop-Traffic-Source: simulator`、专用 SKU/库存前置校验、错误率阈值与 Ctrl+C | k6 `v2.4.0` `inspect` 通过；临时 H2 后端 4 秒浏览冒烟 0 失败；7 秒购买冒烟完成 4 笔、36 个请求、0 失败，SKU `100→96`，`shop_order_creations_total{traffic_source="simulator"}=4`、`shop_payment_attempts_total{result="success"}=4` |
+| Grafana 候选 | `aiops/manifests/shop/grafana-shop-dashboards.patch.yaml` 可合并进现有 `grafana-dashboard-hosts`：业务概览 10 面板、HTTP/JVM/连接池 12 面板、MySQL 与容器 12 面板；数据源 uid 为 `prometheus`，schema 39 | 三个内嵌 JSON 均由解析脚本成功解析并核对 uid/面板数；未导入 Grafana，PromQL 尚未在集群数据源执行 |
+| 抓取与告警候选 | `prometheus-shop-scrape.yaml` 指向 `backend.shop.svc.cluster.local:9091`，间隔 15s；`prometheus-shop-alerts.yaml` 含目标 down、业务探测失败、5xx、P95、Hikari pending、快照过期六条，带 owner/impact/locate/recovery；MySQL 与容器面板假设 MySQL Exporter job=`mysql` | 清单已交付；没有修改 S1–S3 的 Prometheus、Grafana 或 Alertmanager，需 007 实施并实测 |
+| 自动化与构建 | 新增两个观测集成测试；原订单测试不再从业务 MockMvc 访问已隔离的管理端点，改为断言 MeterRegistry 并保留观测测试的真实 HTTP 导出 | Maven `Tests run: 18, Failures: 0, Errors: 0, Skipped: 0`；`npm run build` 成功（`vue-tsc --noEmit` + Vite，双入口产物） |
+
+### 尚未执行的集中验收
+
+1. 本机没有 Docker。未运行 Compose 构建/启动，也未在 S4 上拉取本轮代码验证容器侧 `9091` 回环映射与 Nginx 404。
+2. k6 冒烟不是 10 分钟基线。需在 S4 或 S2 的合规入口按默认 1 请求/秒、2 VU、10 分钟分别运行浏览与购买，并保存摘要；专用购买 SKU 库存按运行时长准备。
+3. k6 的 `abortOnFail` 在运行至少 1 分钟后按累计错误率判断是否超过 5%，不是严格的 1 分钟滑动窗口；若验收要求滑动窗口，由后续观测控制器补充。
+4. 三页 JSON、查询文本和告警规则只完成静态解析/检查，尚未在 Prometheus 数据集上逐条执行；MySQL Exporter 未接入，`mysql_*` 指标名和 job 标签需 007 按实际 exporter 版本核对。
+5. 既有少量非阻塞业务 bug 仍缺现象，不在 006 中推断或扩大修复范围。
+
+### 给 AIOPS-SHOP-007 的实施输入
+
+1. 在 `shop` 命名空间部署应用时保留业务 `8080` 与独立管理 `9091`；为后端创建仅集群内可达的管理 Service（9091），不要把管理端口经 Ingress/NodePort/公网入口暴露。确认监控 namespace 到该 Service 的网络路径；在 Flannel/NetworkPolicy 能力未确认前使用当前已验证的控制面网络隔离。
+2. 备份现有 `monitoring/prometheus-config`，把 `prometheus-shop-scrape.yaml` 合并进 `scrape_configs`，用 `promtool check config` 校验后热加载；验收 `up{job="shop-backend"}=1`、业务路由 histogram 与业务 Counter/Gauge 可查。
+3. 备份 `monitoring/grafana-dashboard-hosts`，用 `--type=merge` 应用三页 patch，确保原 `hosts-overview.json`、`cluster-overview.json` 和新三键都保留且长度非零；等待 provider 扫描后逐页核对查询。
+4. 按实际部署方式挂载 `prometheus-shop-alerts.yaml`，确认规则文件被 `rule_files` 加载。业务探测规则假设 `probe_success{job="shop-business-probe"}`；007 必须部署并命名探测任务，否则不要把该规则当成已生效。MySQL/容器面板假设 job=`mysql`、`kube-state-metrics`、`kubelet-cadvisor`、`node-exporter`，部署前核对标签。
+5. 为 007 验收准备独立的合成专用商品/库存，在 S4 或 S2 外部受控入口运行 k6 10 分钟；不回传密码、Cookie、CSRF 令牌或真实买家信息。
 
 ## AIOPS-SHOP-005 集中验收结果
 
-实现基线 `db5b689`，工作分支 `main`，全部改动保留在工作区。新增 V6 迁移 `shipment`（一单一条物流快照）、`refund_request`（一单一条整单退款申请）与 `audit_event`（脱敏运营审计）；新增 `fulfillment`、`refund`、`audit` 模块和 `AfterSalesService`、`OrderViewService`，扩展订单响应包含 `shipment`、`refund`。买家端「我的订单」与运营端「订单与售后 / 运营审计」页面已接入。
+实现基线 `db5b689`，工作分支 `main`，已随提交 `3d791f1` 提交推送。新增 V6 迁移 `shipment`（一单一条物流快照）、`refund_request`（一单一条整单退款申请）与 `audit_event`（脱敏运营审计）；新增 `fulfillment`、`refund`、`audit` 模块和 `AfterSalesService`、`OrderViewService`，扩展订单响应包含 `shipment`、`refund`。买家端「我的订单」与运营端「订单与售后 / 运营审计」页面已接入。
 
 | 用例 | 本地结果 | 证据 |
 | --- | --- | --- |
@@ -28,7 +61,7 @@
 | 自动化与前端构建 | 通过 | 后端 `Tests run: 16, Failures: 0, Errors: 0, Skipped: 0`（新增 `FulfillmentRefundIntegrationTest` 3 项：服务层两条退款路径与 HTTP/安全/审计）；`npm run build` 通过（`vue-tsc --noEmit` + Vite 生产构建，包含 `index.html` 与 `admin.html`） |
 | MySQL 8.0.28 V5→V6 与真实 HTTP | 通过 | 旧 `shop` 库 V5、28 商品、60 SKU、1 订单、60 库存原地升级 V6，存量数据保留并通过 Hibernate `validate`；真实 HTTP 完成新买家注册、地址、对已上架 SKU 2 报价下单、支付成功、运营发货、确认收货、申请退款、审核待退货、提交退货物流、确认入库退款；最终订单 `REFUNDED`、退款 `SUCCEEDED`，SKU 2 库存 `10/0 → 9/0 → 10/0`，回补流水 1 条、支付尝试 1 条、审计 9 条；相同幂等键重放库存不变，`shop_refund_completed_total{stage="returned"}=1`；重启后端后 Flyway 无新迁移，退款、审计与 `shop_orders_current{status="refunded"}=1` 仍在 |
 
-尚未执行：S4 上 `git pull` 后的 Compose 重新构建与启动、Compose 的 MySQL 8.4 镜像、真实浏览器交互/视觉走查。因此 `AIOPS-SHOP-005` 标记为 `REVIEW`，不标记 `DONE`。本轮未提交、未推送。
+2026-12-21 用户确认 S4 集中验收通过，`AIOPS-SHOP-005` 已随提交 `3d791f1` 提交推送并转为 `DONE`；`AIOPS-SHOP-003`、`AIOPS-SHOP-004` 随同批 S4 验收一并转 `DONE`。用户反馈仍有少量非阻塞 bug，具体现象待补充后另立修复项，不阻塞进入下一阶段 `AIOPS-SHOP-006`。
 
 ## AIOPS-SHOP-004 集中验收结果
 

@@ -39,6 +39,7 @@ class PersistenceRestartTest {
                 + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE";
         String[] args = {
                 "--server.port=0",
+                "--management.server.port=0",
                 "--spring.datasource.url=" + dbUrl,
                 "--spring.datasource.driver-class-name=org.h2.Driver",
                 "--spring.datasource.username=sa",

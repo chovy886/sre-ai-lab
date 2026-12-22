@@ -1,0 +1,613 @@
+# Merge patch for the existing monitoring/grafana-dashboard-hosts ConfigMap.
+# AIOPS-SHOP-007 must back up the ConfigMap, apply with --type=merge, then verify
+# that hosts-overview.json, cluster-overview.json and the three shop files remain.
+data:
+  shop-business-overview.json: |-
+    {
+      "uid": "shop-business-overview",
+      "title": "SRE 商城｜业务概览",
+      "description": "订单、支付、库存预留、拒绝原因与业务快照新鲜度。金额和精确对账仍以业务数据库为准。",
+      "tags": ["aiops", "shop", "business"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "time": {"from": "now-1h", "to": "now"},
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "订单创建速率",
+          "description": "事务提交后计数的订单创建 Counter，按 5 分钟窗口计算。",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "reqps", "decimals": 2}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "area"},
+          "targets": [
+            {"refId": "A", "expr": "sum(rate(shop_order_creations_total{job=\"shop-backend\"}[5m]))", "instant": true, "range": false}
+          ]
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "模拟支付成功率",
+          "description": "成功支付尝试 /（成功 + 失败支付尝试）；过期请求单独观测，不混入支付渠道结果。",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 6, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "percentunit", "min": 0, "max": 1, "decimals": 2}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(rate(shop_payment_attempts_total{job=\"shop-backend\",result=\"success\"}[5m])) / clamp_min(sum(rate(shop_payment_attempts_total{job=\"shop-backend\",result=~\"success|failed\"}[5m])), 1e-9)",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "库存不足拒绝（1 小时）",
+          "description": "每次库存预留最终失败的计数，重试会形成新的尝试。",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 12, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {"refId": "A", "expr": "sum(increase(shop_inventory_reservations_total{job=\"shop-backend\",result=\"insufficient\"}[1h]))", "instant": true, "range": false}
+          ]
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "业务快照新鲜度",
+          "description": "距离最近一次成功聚合订单和库存 Gauge 的秒数；超过 90 秒视为过期。",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 18, "y": 0},
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {"color": "green", "value": null},
+                  {"color": "red", "value": 90}
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {"refId": "A", "expr": "time() - max(shop_business_snapshot_last_success_timestamp_seconds{job=\"shop-backend\"})", "instant": true, "range": false}
+          ]
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "下单速率（按流量来源）",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 5},
+          "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum by (traffic_source) (rate(shop_order_creations_total{job=\"shop-backend\"}[5m]))", "legendFormat": "{{traffic_source}}"}
+          ]
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "支付尝试结果速率",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 5},
+          "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum by (result) (rate(shop_payment_attempts_total{job=\"shop-backend\"}[5m]))", "legendFormat": "{{result}}"}
+          ]
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "当前订单状态分布",
+          "description": "每 30 秒从数据库聚合刷新；应用重启后重新建立。",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 13},
+          "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "max by (status) (shop_orders_current{job=\"shop-backend\"})", "legendFormat": "{{status}}"}
+          ]
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "下单被拒绝速率（按原因）",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 13},
+          "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum by (reason) (rate(shop_order_rejected_total{job=\"shop-backend\"}[5m]))", "legendFormat": "{{reason}}"}
+          ]
+        },
+        {
+          "id": 9,
+          "type": "timeseries",
+          "title": "库存预留结果速率",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 21},
+          "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum by (result) (rate(shop_inventory_reservations_total{job=\"shop-backend\"}[5m]))", "legendFormat": "{{result}}"}
+          ]
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "退款完成速率（按阶段）",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 21},
+          "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum by (stage) (rate(shop_refund_completed_total{job=\"shop-backend\"}[5m]))", "legendFormat": "{{stage}}"}
+          ]
+        }
+      ]
+    }
+  shop-http-runtime.json: |-
+    {
+      "uid": "shop-http-runtime",
+      "title": "SRE 商城｜HTTP / JVM / 连接池",
+      "description": "业务 HTTP 指标只包含 /api 路由；管理探针不进入业务延迟。P95 由 SLO bucket 聚合。",
+      "tags": ["aiops", "shop", "http", "jvm"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "time": {"from": "now-1h", "to": "now"},
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "业务 QPS",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "reqps", "decimals": 2}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "area"},
+          "targets": [
+            {"refId": "A", "expr": "sum(rate(http_server_requests_seconds_count{job=\"shop-backend\"}[5m]))", "instant": true, "range": false}
+          ]
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "5xx 比例",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 6, "y": 0},
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1,
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {"color": "green", "value": null},
+                  {"color": "yellow", "value": 0.01},
+                  {"color": "red", "value": 0.05}
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(rate(http_server_requests_seconds_count{job=\"shop-backend\",status=~\"5..\"}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"shop-backend\"}[5m])), 1e-9)",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "业务 P95 延迟",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 12, "y": 0},
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "decimals": 3,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {"color": "green", "value": null},
+                  {"color": "yellow", "value": 0.5},
+                  {"color": "red", "value": 1}
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"shop-backend\"}[5m])))",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Hikari 等待连接",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 18, "y": 0},
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {"color": "green", "value": null},
+                  {"color": "red", "value": 1}
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {"refId": "A", "expr": "max(hikaricp_connections_pending{job=\"shop-backend\"})", "instant": true, "range": false}
+          ]
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "业务请求速率（按路由模板）",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 5},
+          "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum by (uri) (rate(http_server_requests_seconds_count{job=\"shop-backend\"}[5m]))", "legendFormat": "{{uri}}"}
+          ]
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "5xx 速率（按路由模板）",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 5},
+          "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum by (uri) (rate(http_server_requests_seconds_count{job=\"shop-backend\",status=~\"5..\"}[5m]))", "legendFormat": "{{uri}}"}
+          ]
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "P95 延迟（按路由模板）",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 13},
+          "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le,uri) (rate(http_server_requests_seconds_bucket{job=\"shop-backend\"}[5m])))",
+              "legendFormat": "{{uri}}"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "4xx / 5xx 状态码速率",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 13},
+          "fieldConfig": {"defaults": {"unit": "reqps", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum by (status) (rate(http_server_requests_seconds_count{job=\"shop-backend\",status=~\"4..|5..\"}[5m]))", "legendFormat": "HTTP {{status}}"}
+          ]
+        },
+        {
+          "id": 9,
+          "type": "timeseries",
+          "title": "JVM Heap 使用量 / 上限",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 21},
+          "fieldConfig": {"defaults": {"unit": "bytes", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum(jvm_memory_used_bytes{job=\"shop-backend\",area=\"heap\"})", "legendFormat": "已用"},
+            {"refId": "B", "expr": "sum(jvm_memory_max_bytes{job=\"shop-backend\",area=\"heap\"})", "legendFormat": "上限"}
+          ]
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "JVM GC 平均停顿（按原因）",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 21},
+          "fieldConfig": {"defaults": {"unit": "s", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (cause) (rate(jvm_gc_pause_seconds_sum{job=\"shop-backend\"}[5m])) / clamp_min(sum by (cause) (rate(jvm_gc_pause_seconds_count{job=\"shop-backend\"}[5m])), 1e-9)",
+              "legendFormat": "{{cause}}"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "type": "timeseries",
+          "title": "JVM 线程",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 29},
+          "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "jvm_threads_live_threads{job=\"shop-backend\"}", "legendFormat": "存活线程"},
+            {"refId": "B", "expr": "jvm_threads_daemon_threads{job=\"shop-backend\"}", "legendFormat": "守护线程"}
+          ]
+        },
+        {
+          "id": 12,
+          "type": "timeseries",
+          "title": "Hikari 连接池",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 29},
+          "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "sum(hikaricp_connections_active{job=\"shop-backend\"})", "legendFormat": "active"},
+            {"refId": "B", "expr": "sum(hikaricp_connections_pending{job=\"shop-backend\"})", "legendFormat": "pending"},
+            {"refId": "C", "expr": "sum(hikaricp_connections_max{job=\"shop-backend\"})", "legendFormat": "max"},
+            {"refId": "D", "expr": "sum(hikaricp_connections_idle{job=\"shop-backend\"})", "legendFormat": "idle"}
+          ]
+        }
+      ]
+    }
+  shop-mysql-containers.json: |-
+    {
+      "uid": "shop-mysql-containers",
+      "title": "SRE 商城｜MySQL 与容器关联",
+      "description": "MySQL Exporter 与 Kubernetes/容器指标关联。mysql_* 查询要求 AIOPS-SHOP-007 接入 MySQL Exporter并核对实际指标版本。",
+      "tags": ["aiops", "shop", "mysql", "containers"],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "time": {"from": "now-1h", "to": "now"},
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "MySQL Exporter",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0},
+          "fieldConfig": {
+            "defaults": {
+              "unit": "none",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {"color": "red", "value": null},
+                  {"color": "green", "value": 1}
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {"refId": "A", "expr": "mysql_up{job=\"mysql\"}", "instant": true, "range": false}
+          ]
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "MySQL 连接使用率",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 6, "y": 0},
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1,
+              "decimals": 2,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {"color": "green", "value": null},
+                  {"color": "yellow", "value": 0.7},
+                  {"color": "red", "value": 0.9}
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "mysql_global_status_threads_connected{job=\"mysql\"} / clamp_min(mysql_global_variables_max_connections{job=\"mysql\"}, 1)",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "容器 OOMKilled（最近 1 小时）",
+          "description": "统计 shop 命名空间曾记录 OOMKilled 为最后终止原因的容器。",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 12, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(max_over_time(kube_pod_container_status_last_terminated_reason{job=\"kube-state-metrics\",namespace=\"shop\",reason=\"OOMKilled\"}[1h]))",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Shop Running Pod",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 5, "w": 6, "x": 18, "y": 0},
+          "fieldConfig": {"defaults": {"unit": "short", "decimals": 0}, "overrides": []},
+          "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "count(kube_pod_status_phase{job=\"kube-state-metrics\",namespace=\"shop\",phase=\"Running\"} == 1)",
+              "instant": true,
+              "range": false
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "MySQL 连接与运行线程",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 5},
+          "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "mysql_global_status_threads_connected{job=\"mysql\"}", "legendFormat": "已连接"},
+            {"refId": "B", "expr": "mysql_global_status_threads_running{job=\"mysql\"}", "legendFormat": "运行中"},
+            {"refId": "C", "expr": "mysql_global_variables_max_connections{job=\"mysql\"}", "legendFormat": "连接上限"}
+          ]
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "MySQL 语句速率",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 5},
+          "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (command) (rate(mysql_global_status_commands_total{job=\"mysql\",command=~\"(?i)select|insert|update|delete\"}[5m]))",
+              "legendFormat": "{{command}}"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "InnoDB 行锁等待与慢查询",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 13},
+          "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "rate(mysql_global_status_innodb_row_lock_waits{job=\"mysql\"}[5m])", "legendFormat": "行锁等待"},
+            {"refId": "B", "expr": "rate(mysql_global_status_slow_queries{job=\"mysql\"}[5m])", "legendFormat": "慢查询"}
+          ]
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "InnoDB Buffer Pool 读",
+          "description": "read_requests 为逻辑读请求，reads 为物理读；两者差距用于判断缓存命中。",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 13},
+          "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {"refId": "A", "expr": "rate(mysql_global_status_innodb_buffer_pool_read_requests{job=\"mysql\"}[5m])", "legendFormat": "逻辑读"},
+            {"refId": "B", "expr": "rate(mysql_global_status_innodb_buffer_pool_reads{job=\"mysql\"}[5m])", "legendFormat": "物理读"}
+          ]
+        },
+        {
+          "id": 9,
+          "type": "timeseries",
+          "title": "Shop 容器 CPU",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 21},
+          "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (pod,container) (rate(container_cpu_usage_seconds_total{job=\"kubelet-cadvisor\",namespace=\"shop\",container!=\"\",container!=\"POD\"}[5m]))",
+              "legendFormat": "{{pod}}/{{container}}"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "Shop 容器内存工作集",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 21},
+          "fieldConfig": {"defaults": {"unit": "bytes", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (pod,container) (container_memory_working_set_bytes{job=\"kubelet-cadvisor\",namespace=\"shop\",container!=\"\",container!=\"POD\"})",
+              "legendFormat": "{{pod}}/{{container}}"
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "type": "timeseries",
+          "title": "Shop 容器重启增量（1 小时）",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 0, "y": 29},
+          "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (pod,container) (increase(kube_pod_container_status_restarts_total{job=\"kube-state-metrics\",namespace=\"shop\"}[1h]))",
+              "legendFormat": "{{pod}}/{{container}}"
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "type": "timeseries",
+          "title": "节点根文件系统可用空间",
+          "description": "MySQL 本地卷位于节点文件系统时，可用空间不足会直接影响数据库写入与恢复。",
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {"h": 8, "w": 12, "x": 12, "y": 29},
+          "fieldConfig": {"defaults": {"unit": "bytes", "min": 0}, "overrides": []},
+          "options": {"legend": {"displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}, "tooltip": {"mode": "multi"}},
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_filesystem_avail_bytes{job=\"node-exporter\",mountpoint=\"/\",fstype!~\"tmpfs|overlay\"}",
+              "legendFormat": "{{instance}} {{device}}"
+            }
+          ]
+        }
+      ]
+    }

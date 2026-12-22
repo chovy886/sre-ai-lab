@@ -89,6 +89,7 @@ public class GlobalExceptionHandler {
 
     private ResponseEntity<ApiErrorResponse> respond(HttpStatus status, String code, String message,
                                                      Map<String, String> fields) {
+        RequestLoggingFilter.markErrorCode(code);
         String requestId = MDC.get(RequestIdFilter.MDC_KEY);
         ApiErrorResponse body = fields == null
                 ? ApiErrorResponse.of(code, message, requestId)
