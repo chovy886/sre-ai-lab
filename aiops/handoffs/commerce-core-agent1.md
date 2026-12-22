@@ -4,7 +4,7 @@
 | --- | --- |
 | 项目和任务 | AIOps，AIOPS-SHOP-003 至 008，见[任务表](../TASKS.md) |
 | 原 Owner 与接手者 | Agent3 提供架构，Agent1 为 003～006、008 的开发 Owner，领取时记录接手与分支 |
-| 状态和基线 | 003 DONE、004 DONE、005 DONE、006 REVIEW；实际分支 `main`，006 开发基线 `3d791f1`。003～004 已随 `fda5fde` 提交推送，运营后台快捷导航与商品分页已随 `db5b689` 提交推送，005 已随 `3d791f1` 提交推送；006 的本地实现和短时 k6 冒烟已完成但尚未提交。用户确认 S4 集中验收通过，少量非阻塞 bug 待补充细节后另立修复项 |
+| 状态和基线 | 003 DONE、004 DONE、005 DONE、006 REVIEW；实际分支 `main`，006 开发基线 `3d791f1`。003～004 已随 `fda5fde` 提交推送，运营后台快捷导航与商品分页已随 `db5b689` 提交推送，005 已随 `3d791f1` 提交推送；006 已随 `cd44691` 提交推送。用户确认 S4 集中验收通过，少量非阻塞 bug 待补充细节后另立修复项 |
 | 已完成 | 商品模块可运行；003 的买家身份域、地址、持久化购物车、库存/幂等流水、SKU 停用保留、V4 迁移及前后台界面已提交；004 的报价、订单快照、库存预留、模拟支付、取消、超时补偿、订单页面和业务指标已提交；005 的整单发货收货、未发货直接退款、退货入库退款、拒绝重提、库存回补、运营审计、V6 迁移及前后台页面已提交；自动化、真实 MySQL 8.0.28 与 S4 集中验收通过；006 已交付管理端口隔离、HTTP SLO 直方图、ECS JSON 访问日志、快照新鲜度 Gauge、k6 浏览/购买脚本、三页面板、抓取片段与六条告警候选 |
 | 下一步 | `AIOPS-SHOP-006` 待用户在 S4 运行 10 分钟流量基线并回传承包证据，或直接进入 `AIOPS-SHOP-007` 由 Agent2 在 S2 部署并接线；007 实施后核对三页面板查询、告警与恢复；少量非阻塞 bug 待用户补充现象后另立修复项 |
 | 设计依据 | [交易与可观测性架构](../../docs/COMMERCE_ARCHITECTURE.md) |
@@ -14,7 +14,7 @@
 
 ## AIOPS-SHOP-006 交付与待验收
 
-2026-12-22，Agent1 在 `main` 上以 `3d791f1` 为开发基线完成应用侧观测与部署候选；写集为 `applications/shop/`、`aiops/manifests/shop/`、任务/项目/全局状态和本交接。用户尚未要求提交，改动保留在工作区。
+2026-12-22，Agent1 在 `main` 上以 `3d791f1` 为开发基线完成应用侧观测与部署候选；写集为 `applications/shop/`、`aiops/manifests/shop/`、任务/项目/全局状态和本交接。实现与首轮文档已随提交 `cd44691`（`feat(shop): add observability and load simulation`）提交并推送到 `origin/main`。
 
 ### 已交付
 
@@ -28,6 +28,8 @@
 | Grafana 候选 | `aiops/manifests/shop/grafana-shop-dashboards.patch.yaml` 可合并进现有 `grafana-dashboard-hosts`：业务概览 10 面板、HTTP/JVM/连接池 12 面板、MySQL 与容器 12 面板；数据源 uid 为 `prometheus`，schema 39 | 三个内嵌 JSON 均由解析脚本成功解析并核对 uid/面板数；未导入 Grafana，PromQL 尚未在集群数据源执行 |
 | 抓取与告警候选 | `prometheus-shop-scrape.yaml` 指向 `backend.shop.svc.cluster.local:9091`，间隔 15s；`prometheus-shop-alerts.yaml` 含目标 down、业务探测失败、5xx、P95、Hikari pending、快照过期六条，带 owner/impact/locate/recovery；MySQL 与容器面板假设 MySQL Exporter job=`mysql` | 清单已交付；没有修改 S1–S3 的 Prometheus、Grafana 或 Alertmanager，需 007 实施并实测 |
 | 自动化与构建 | 新增两个观测集成测试；原订单测试不再从业务 MockMvc 访问已隔离的管理端点，改为断言 MeterRegistry 并保留观测测试的真实 HTTP 导出 | Maven `Tests run: 18, Failures: 0, Errors: 0, Skipped: 0`；`npm run build` 成功（`vue-tsc --noEmit` + Vite，双入口产物） |
+
+`simulation_flow_failed` 与 `http_req_failed` 是 k6 客户端指标：前者在 `browse.js`/`purchase.js` 中用 `new Rate('simulation_flow_failed')` 定义，按一次浏览或完整购买流程记录成功/失败；后者由 k6 内置。二者只用于 k6 摘要与阈值停机，不由 Java 定义，也不会出现在应用的 `/actuator/prometheus`。服务端仍以 `http_server_requests_seconds_*`、`shop_*`、JVM 与 Hikari 指标准确观测。
 
 ### 尚未执行的集中验收
 

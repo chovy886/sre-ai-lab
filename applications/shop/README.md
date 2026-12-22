@@ -171,6 +171,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8088/actuator/promethe
 
 2026-12-22 另用临时 H2 后端与 k6 `v2.4.0` 做了短时冒烟：浏览模式 4 秒 1 请求/秒、失败率 0；购买模式 7 秒目标 5 请求/秒，完成 4 笔合成买家购买、36 个 HTTP 请求、失败率 0，专用测试 SKU 库存 `100 → 96`，管理端口显示 `shop_order_creations_total{traffic_source="simulator"} 4` 与 `shop_payment_attempts_total{result="success"} 4`。k6 v2.4.0 在带 `retries` 的 GET 上不返回可读的 `response.cookies`，脚本仅对读取 CSRF 的请求禁用自动重试并改从 VU Cookie Jar 取值；普通浏览 GET 仍保留有限重试。上述为短时冒烟，不等同于 10 分钟基线或 S2 集群面板验收。
 
+`simulation_flow_failed`（k6 脚本自定义流程失败率）和 `http_req_failed`（k6 内置请求失败率）都只在压测客户端计算并用于阈值停止，不是 Java 后端 Counter/Gauge，因此不会出现在 `/actuator/prometheus`。后端指标仍是 `http_server_requests_seconds_*`、`shop_*`、JVM 和 Hikari 指标。
+
 ## API 摘要
 
 | 方法 | 路径 | 权限 | 说明 |

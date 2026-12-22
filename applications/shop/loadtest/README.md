@@ -82,4 +82,6 @@ k6 run applications/shop/loadtest/purchase.js \
 - 服务端比例和 P95 以 Prometheus 的 `http_server_requests_seconds_*` 为准；k6 结果与服务端指标的时间窗口不同；
 - 修改参数前先保存 1 请求/秒、2 VU 的基线，再小步提高强度。
 
+`simulation_flow_failed` 在 `browse.js` 与 `purchase.js` 中通过 `new Rate('simulation_flow_failed')` 定义，属于 k6 客户端自定义指标；`http_req_failed` 是 k6 内置指标。两者只出现在 k6 摘要并用于客户端阈值停机，不是 Java 后端指标，不会出现在 `9091/actuator/prometheus`。服务端只能看到后端实际接收的 `http_server_requests_seconds_*` 和 `shop_*` 等指标。
+
 2026-12-22 使用 k6 `v2.4.0` 对临时 H2 后端完成短时冒烟：浏览 4 秒失败率 0；购买 7 秒完成 4 笔、36 个请求、失败率 0，库存与两个业务 Counter 各变化 4。该版本对带 `retries` 的 GET 可能返回空 `response.cookies`，因此 CSRF 请求显式关闭重试，并从 VU Cookie Jar 读取令牌；这一处理已包含在脚本中。10 分钟默认强度仍需在 S4 或 S2 接入后执行并保存基线。
