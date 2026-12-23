@@ -1,8 +1,8 @@
 # S2 商城部署清单（007-K 候选）
 
-本目录是 `AIOPS-SHOP-007-K` 的可审查草稿。Agent2 的 007-A 已确认 S2 为 `node2`，首轮 MySQL 静态卷预算为 `10Gi`、路径为 `/var/lib/sre-shop/mysql`，清单已按这些参数校准。镜像仍使用有意不可路由的 `registry.invalid` 引用，定制后端、前端、MySQL 与 Exporter 的可追溯镜像交付路径尚未确定，因此当前不能直接应用到集群。
+本目录是 `AIOPS-SHOP-007-K` 的可审查草稿。Agent2 的 007-A 已确认 S2 为 `node2`，首轮 MySQL 静态卷预算为 `10Gi`、路径为 `/var/lib/sre-shop/mysql`，清单已按这些参数校准。后端与前端已固定为 S2 实际导入并核验的 `r2` 本地引用；MySQL、MySQL Exporter 与 Blackbox 仍使用有意不可路由的 `registry.invalid` 引用，可信来源、固定 digest 和有效网络隔离尚未齐备，因此当前不能直接应用到集群。
 
-Harbor 留给后续 CI/CD 项目。首个应用镜像采用 [007-I 离线交付方案](../../handoffs/shop-offline.md)的本地导入路径，后端和前端明确设置 `imagePullPolicy: Never`；完整导入引用与后端 `SHOP_APP_VERSION` 必须等 007-I 发布清单到齐后同步替换。正式域名、外部入口控制器的域名/TLS 验证和独立备份目的地均暂缓，不作为本轮部署前置条件，也不能据此宣称生产就绪或已有可恢复备份。
+Harbor 留给后续 CI/CD 项目。首个应用镜像采用 [007-I 离线交付方案](../../handoffs/shop-offline.md)的本地导入路径，后端和前端明确设置 `imagePullPolicy: Never`，完整引用和 `SHOP_APP_VERSION` 已与现场 `r2` 导入结果同步。正式域名、外部入口控制器的域名/TLS 验证和独立备份目的地均暂缓，不作为本轮部署前置条件，也不能据此宣称生产就绪或已有可恢复备份。
 
 ## 目录与入口
 
@@ -25,10 +25,10 @@ Harbor 留给后续 CI/CD 项目。首个应用镜像采用 [007-I 离线交付�
 | S2 `node2` | 007-A 已回传节点名、Allocatable、已有申请和 MemAvailable 约 2.83 GiB | Backend、Frontend、MySQL 与独立 Exporter 的 nodeSelector 和 PV node affinity 均固定为 `node2`；实际峰值仍由 007-E 验证 |
 | local PV `10Gi`、`/var/lib/sre-shop/mysql` | 007-A 确认 node2 根盘约 55 GiB 可用，同意首轮 10Gi 预算 | `Retain`、RWO、`shop-local`；PV 只记账且不执行目录配额。目录尚需由 Agent2 在 007-B 受控准备并验证权限与恢复 |
 | 四个商城资源的 requests/limits | 007-A 调度预算与后续 007-E 峰值验证 | 后端 200m/1、384Mi/768Mi；MySQL 200m/1、512Mi/768Mi；前端 20m/200m、32Mi/128Mi；Exporter 20m/100m、32Mi/64Mi。四项 requests 合计 440m/960Mi，加 node2 既有申请后为 690m/1144Mi |
-| 后端与前端本地镜像引用 | [007-I 离线交付](../../handoffs/shop-offline.md)：S4 构建归档、受控传输、S2 `ctr` 导入 | 清单已设 `imagePullPolicy: Never` 且 `SHOP_APP_VERSION` 与占位标签一致；收到发布清单后替换为含提交短号及序号的完整 `localhost/sre-shop/...` 引用，核对平台、归档 SHA-256 和镜像摘要，不自动覆盖旧标签 |
+| 后端与前端本地镜像引用 | 007-I 的 S2 `r2` 真实导入证据，见[007-I 交接](../../handoffs/shop-007i.md) | 清单固定 `localhost/sre-shop/{backend,frontend}:0d2b0aab2063-r2`、`imagePullPolicy: Never`；后端 `SHOP_APP_VERSION` 为同一标签。部署前仍须在 S2 只读核对引用、配置摘要和内容 digest，缺失或不符时不得改写拉取策略 |
 | MySQL、Exporter 与 Blackbox 镜像 | 仍需分别确认可信来源与固定 digest | 当前 `registry.invalid` 引用不可拉取，不用前后端的离线 `Never` 策略偷换；上游可拉取性、平台和 digest 由 007-A/B/D 验证，Harbor 不属于 AIOps 本轮范围 |
 | MySQL `8.4.4` 候选 | Compose 候选与 Exporter 配置核对 | 当前自动化只证明 H2 行为，既有实库证据为此前 MySQL 8.0.28；目标机兼容性与恢复仍需 007-B 实测 |
-| `pending-image` 版本、`shop-staging` 环境 | 镜像构建提交和实际环境 | `SHOP_APP_VERSION` 必须与镜像版本对应；Cookie 的 `secure=true` 保留，正式 HTTPS 入口延期验证 |
+| `0d2b0aab2063-r2` 版本、`shop-staging` 环境 | 007-I 发布标签和当前实验环境 | `SHOP_APP_VERSION` 与镜像标签一致；Cookie 的 `secure=true` 保留，正式 HTTPS 入口延期验证 |
 | 正式域名、外部入口控制器与独立备份 | 用户决定暂缓 | 清单不创建 Ingress、证书、DNS 或备份 CronJob。当前 frontend NetworkPolicy 只允许 `monitoring` 执行集群内只读探测；将来批准外部入口时再增加选定控制器的来源规则 |
 
 Backend、Frontend、MySQL 与 Exporter 均固定在 S2 node2 是首轮单副本方案。若 007-E 发现内存峰值或根盘增长超出预算，先调整预算或方案并评审，不能直接改成多副本或跨节点数据库。独立备份目的地、RPO/RTO 与 007-B 新卷恢复继续暂缓，[backup-restore.md](backup-restore.md) 仅保留边界和恢复检查，不能表述为已具备备份能力。

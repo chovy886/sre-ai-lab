@@ -1,6 +1,6 @@
 # 007-I 商城离线镜像构建与导入脚本交接
 
-> 2026-12-23：Agent1 完成开发与本地模拟回归，状态为 `REVIEW`。首次真实构建 `6d83fc0abec2-r1` 在 S2 预检发现构建清单误用了 Docker 29 的 manifest/index 内容摘要，导入在调用 `ctr images import` 前被正确阻止。Agent1 已改为从导出归档的实际配置 blob 计算并核对 `*_image_id`，等待用户提交推送修订后由 Agent2 使用新序号重新构建和导入。当前修复在工作区，未提交、未推送；真实导入尚未通过。
+> 2026-12-23：状态为 `DONE`。首次真实构建 `6d83fc0abec2-r1` 在 S2 预检发现清单误用了 Docker 29 的 manifest/index 内容摘要，导入在调用 `ctr images import` 前被正确阻止。Agent1 改为从导出归档的实际配置 blob 计算并核对 `*_image_id`，修复随后提交推送。Agent2 与用户使用新序号 `r2` 完成真实构建、传输和 S2 导入，结果为 `IMPORTED_VERIFIED`，两条引用、配置摘要和 containerd 内容 digest 均已核对。
 
 ## 任务与状态
 
@@ -8,8 +8,8 @@
 | --- | --- |
 | 任务 | `AIOPS-SHOP-007-I`，见[任务表](../TASKS.md) |
 | Owner | Agent1 |
-| 基线 | `main` 提交 `6d83fc0abec2` 加本轮 Docker 29 配置摘要修复工作区；保留其他 Agent 修改 |
-| 状态 | `REVIEW`，r1 在真实 S2 预检被拒绝且未导入；修复脚本的模拟回归通过，待提交推送后由 Agent2 用新序号现场复验 |
+| 基线 | 应用提交 `6d83fc0abec2422ed1fc199ca3a66acacebcb705`、脚本修复提交 `0d2b0aab206303c8a2fbcabeaac0e6e2a5a15fb9` |
+| 状态 | `DONE`，r1 被预检拒绝且未导入；修复版 `r2` 已完成真实构建、传输与 S2 导入，配置摘要和内容 digest 核对通过 |
 | 写集 | `applications/shop/scripts/`、`applications/shop/README.md`、本交接和对应台账行 |
 | 范围 | 只构建、导出、搬运前校验和向 containerd 导入镜像；不部署、不清理旧镜像或卷、不改集群 |
 
@@ -56,6 +56,13 @@ built_at_utc
 - 修订：`build-shop.sh` 不再把 Docker `.Id` 当作配置 ID，改为在 `docker save` 后解析归档内的 `Config` blob，计算 SHA-256、核对两条预期引用与平台，并检验两个配置摘要不同；若 Docker `.Id` 与归档配置摘要不同，只在 stderr 提示。
 - `r1` 的归档、镜像、标签和清单保留供取证，不手工修改、不绕过导入校验，也不用于更新 007-K。修复后的下一次发布使用新序号 `r2`。
 
+## 2026-12-23 r2 真实现场结果
+
+- S4 使用修复提交 `0d2b0aab2063` 的构建脚本，对应用提交 `6d83fc0abec2422ed1fc199ca3a66acacebcb705` 重新构建，输出 `build_result=SUCCESS`。归档 `shop-0d2b0aab2063-r2-linux-amd64.tar` 的 SHA-256 为 `7289eefd19d69d02f4025c93ddab490eb8fbaf5f25a14b07a95b4ffbb37e2e26`，S4 独立校验与清单一致。
+- 后端引用 `localhost/sre-shop/backend:0d2b0aab2063-r2`，配置摘要 `sha256:abfb822f01c5d8b5dcbf14dd52b88c297a080b53980c978b519eea0dda18143a`；前端引用 `localhost/sre-shop/frontend:0d2b0aab2063-r2`，配置摘要 `sha256:f0e7a26c33c91eff1281ab7edc01b89f1f606144e32dfe3b1f5dd2efa9dfac5c`。这与 `r1` 归档内的实际配置 blob 一致，证明 `r2` 清单取的是配置摘要。
+- S2 对中转后的归档独立计算 SHA-256，结果与 S4 可信值和清单一致。用户执行真实导入后输出 `import_result=IMPORTED_VERIFIED`，耗时约 `9.279` 秒。后端内容 digest 为 `sha256:e49f4233ccf20be81097ca717f92d587e7f3a53f1070657361e03467adfb929f`，前端为 `sha256:a20bbb5a282969c35fca6cb50f7142f183f54d79e4019ea7229491c09878fb63`，均与 S4 Docker 诊断值一致；导入后配置摘要仍与清单一致。
+- 导入后 S2 根盘可用 `57949515776` 字节，约 `53.97 GiB`；相对中转前已用空间增加 `1011953664` 字节，约 `965.07 MiB`。该差值包含保留的 `r1`、`r2` 归档和解包内容，不能全部算作镜像解包占用。导入没有删除旧镜像、修改 Kubernetes 或启动业务。详细脱敏现场记录见 [shop-s2.md](shop-s2.md)。
+
 ## 本地验证
 
 执行环境：Windows 11、Git Bash `4.4.23`、Python `3.14.10`。Docker、containerd、Kubernetes 均为模拟工具，没有连接真实守护进程。
@@ -84,9 +91,9 @@ bash applications/shop/scripts/tests/test-offline-images.sh
 | `ctr images import` 失败不输出成功结果 | 通过 |
 | OCI layout 构建与导入成功 | 通过 |
 
-模拟 Docker 现在刻意让 `.Id` 与配置 blob 摘要不同，确认构建清单采用归档配置摘要而非运行时 ID。13 组回归证明本次修订、脚本分支、JSON/tar 解析、清单校验和失败边界在合成输入下按预期工作。它们不证明修复后的真实构建或 S2 containerd 导入已成功，仍需 Agent2 使用新的 `r2` 产物验证。
+模拟 Docker 刻意让 `.Id` 与配置 blob 摘要不同，确认构建清单采用归档配置摘要而非运行时 ID。13 组回归证明本次修订、脚本分支、JSON/tar 解析、清单校验和失败边界在合成输入下按预期工作。`r2` 真实现场结果另行证明构建、传输与 S2 containerd 导入成功。
 
-## Agent2 现场步骤
+## Agent2 现场步骤（已完成，保留作审计记录）
 
 前置：用户提交并推送本轮修复后，S4 `git fetch` 并取得包含修复的脚本；将同一版本修复后的导入脚本送到 S2 受控执行位置。以下命令复用已推送的应用提交 `6d83fc0abec2422ed1fc199ca3a66acacebcb705`，使用新序号 `2`，不触碰 `r1` 产物。
 
@@ -128,11 +135,10 @@ sudo bash import-shop.sh \
 - 导入前后可用空间、耗时摘要和异常类型。
 - 原始日志若含主机名、路径、凭据或内部地址，先脱敏。
 
-## 未完成与下一步
+## 后续
 
-1. 用户提交并推送当前修复；未推送时 S4 无法从仓库取得修复后的脚本。不得修改或复用 `r1` 作为成功发布。
-2. Agent2 按 007-A 使用新序号 `2` 在真实 S4 重新构建并在 S2 导入，登记脱敏证据。导入成功并取得两条 `content_digest` 前，007-I 保持 `REVIEW`，`AIOPS-ISSUE-014` 保持打开。
-3. 收到真实的完整引用、配置摘要与内容摘要后，Agent1 更新 007-K 前后端镜像引用、标签和 `SHOP_APP_VERSION`，重新渲染清单与 schema 检查。
-4. MySQL、`mysqld-exporter` 与 Blackbox 来源和固定 digest 独立处理。Harbor 仍归后续 CI/CD，正式域名与独立备份继续暂缓。
+1. `AIOPS-SHOP-007-I` 与 `AIOPS-ISSUE-014` 已依据 `r2` 真实构建、传输校验、导入和摘要核对证据关闭。
+2. Agent1 已将上述真实引用、标签和 `SHOP_APP_VERSION` 写入 `007-K`，并重新执行静态验证；部署仍须等待 MySQL、`mysqld-exporter` 与 Blackbox 的可信来源和固定 digest，以及网络隔离和 Prometheus 生命周期控制等独立条件。
+3. Harbor 仍归后续 CI/CD，正式域名与独立备份继续暂缓。`r1` 只保留为失败取证，不用于部署。
 
 本轮不暂存、不提交、不推送，其他 Agent 的并行修改继续保留。

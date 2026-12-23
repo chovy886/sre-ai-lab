@@ -1,8 +1,8 @@
 # SRE AI Lab 当前交接
 
-当前从[商城离线交付](aiops/handoffs/shop-offline.md)接手。`007-I` 为 `REVIEW`：首次真实 `6d83fc0abec2-r1` 构建在 S2 预检被正确阻止，未执行 containerd 导入；Agent1 已修复构建脚本从导出归档配置 blob 取镜像 ID，修复当前在工作区、尚未提交推送，见[脚本交接](aiops/handoffs/shop-007i.md)与[现场记录](aiops/handoffs/shop-s2.md)。用户提交并推送修复后，Agent2 复用四机盘点，用新序号 `r2` 重新构建、中转与导入。006-R 仍按[原复核](aiops/reviews/shop-s2-preflight.md)复验。
+当前从[商城离线交付](aiops/handoffs/shop-offline.md)接手。`007-I` 已 `DONE`：修复版 r2 已完成真实构建、受控传输和 S2 containerd 导入，两条引用、配置摘要与内容 digest 核对一致，见[脚本交接](aiops/handoffs/shop-007i.md)与[现场记录](aiops/handoffs/shop-s2.md)。Agent1 已将真实引用和 `SHOP_APP_VERSION` 写入 `007-K` 并重跑静态检查；`007-K` 仍因 MySQL、Exporter、Blackbox 尚未固定来源和 digest、有效隔离未实施保持 `BLOCKED`。Agent2 已提供三个第三方镜像的官方摘要，用户已批准关闭 Prometheus 生命周期写接口并引入 NetworkPolicy 执行器，回滚快照与变更尚未执行。006-R 仍按[原复核](aiops/reviews/shop-s2-preflight.md)复验。
 
-从[全局进度](GLOBAL_STATUS.md)和[项目任务表](aiops/TASKS.md)找到用户本次目标。`AIOPS-010` 与 `AIOPS-011` 均由 Agent2 验收为 `DONE`；当前 Agent2 活动任务为 `AIOPS-SHOP-002`（S4 电商验收环境，`REVIEW`），用户确认已完成验收且应用能够正常启动。
+从[全局进度](GLOBAL_STATUS.md)和[项目任务表](aiops/TASKS.md)找到用户本次目标。`AIOPS-010` 与 `AIOPS-011` 均由 Agent2 验收为 `DONE`；当前 Agent2 活动任务为 `AIOPS-SHOP-007-A`（`IN_PROGRESS`），下一步先保存回滚快照并读取实际 Prometheus 参数，确认后再移除生命周期写参数。`AIOPS-SHOP-002` 已完成应用验收，仍为 `REVIEW` 待收尾核对。
 
 ## 已验证的起点
 

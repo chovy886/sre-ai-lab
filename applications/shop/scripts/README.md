@@ -172,7 +172,7 @@ bash applications/shop/scripts/tests/test-offline-images.sh
 - `ctr images import` 失败时不输出成功结果。
 - 所有失败路径均检查没有越过导入边界；导入后的错误不冒充成功。
 
-本机执行环境为 Windows 11 上的 Git Bash `4.4.23` 与 Python `3.14.10`，使用模拟工具。真实 S4 Docker `29.10.2`、真实 S2 containerd、真实镜像解包耗时与磁盘增量尚未验证；脚本可交 Agent2 进入 007-A 现场验收，不能据模拟结果声称现场通过。
+本机执行环境为 Windows 11 上的 Git Bash `4.4.23` 与 Python `3.14.10`，使用模拟工具完成 13 组回归。S4 Docker `29.10.2` 与 S2 containerd 的真实验证另见[007-I 交接](../../../aiops/handoffs/shop-007i.md)：修复版 `r2` 已输出 `build_result=SUCCESS` 与 `import_result=IMPORTED_VERIFIED`，归档校验值、配置摘要和内容 digest 均已核对。
 
 ## 现场回传与 007-K
 
@@ -183,4 +183,4 @@ Agent2 现场执行后按[任务表](../../../aiops/TASKS.md)回传脱敏结果�
 - 两条完整引用、各自配置摘要与 containerd 内容摘要。
 - 导入前后可用空间、耗时摘要及异常类型，不含凭证或原始敏感日志。
 
-收到真实的完整本地引用、配置摘要和目标内容摘要后，Agent1 再更新 `007-K` 的前后端镜像引用与 `SHOP_APP_VERSION`。MySQL、`mysqld-exporter` 和 Blackbox 不套用这两个应用镜像的交付清单，仍需分别确认来源与固定 digest。
+现场 `r2` 的真实完整本地引用、配置摘要和目标内容摘要已经回传，Agent1 已将前后端镜像引用与 `SHOP_APP_VERSION` 同步到 `007-K`。MySQL、`mysqld-exporter` 和 Blackbox 不套用这两个应用镜像的交付清单，仍需分别确认来源与固定 digest。

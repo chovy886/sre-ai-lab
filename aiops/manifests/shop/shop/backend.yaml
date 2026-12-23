@@ -7,7 +7,7 @@ data:
   SHOP_COOKIE_SECURE: "true"
   SHOP_MANAGEMENT_PORT: "9091"
   SHOP_ENV: "shop-staging"
-  SHOP_APP_VERSION: "pending-image"
+  SHOP_APP_VERSION: "0d2b0aab2063-r2"
   JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError"
 ---
 apiVersion: apps/v1
@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: backend
-          image: registry.invalid/sre-shop/backend:pending-image
+          image: localhost/sre-shop/backend:0d2b0aab2063-r2
           imagePullPolicy: Never
           ports:
             - name: http
