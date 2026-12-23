@@ -22,7 +22,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: blackbox-exporter
-          image: registry.invalid/prom/blackbox-exporter:v0.26.0-pending-007a
+          image: registry.invalid/prom/blackbox-exporter:v0.26.0-pending-image
           imagePullPolicy: IfNotPresent
           args:
             - --config.file=/etc/blackbox-exporter/blackbox.yml

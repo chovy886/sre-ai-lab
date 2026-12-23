@@ -416,7 +416,7 @@ data:
           },
           "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "none"},
           "targets": [
-            {"refId": "A", "expr": "mysql_up{job=\"mysql\"}", "instant": true, "range": false}
+            {"refId": "A", "expr": "mysql_up{job=\"mysql-exporter\"}", "instant": true, "range": false}
           ]
         },
         {
@@ -446,7 +446,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "mysql_global_status_threads_connected{job=\"mysql\"} / clamp_min(mysql_global_variables_max_connections{job=\"mysql\"}, 1)",
+              "expr": "mysql_global_status_threads_connected{job=\"mysql-exporter\"} / clamp_min(mysql_global_variables_max_connections{job=\"mysql-exporter\"}, 1)",
               "instant": true,
               "range": false
             }
@@ -496,9 +496,9 @@ data:
           "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
           "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
           "targets": [
-            {"refId": "A", "expr": "mysql_global_status_threads_connected{job=\"mysql\"}", "legendFormat": "已连接"},
-            {"refId": "B", "expr": "mysql_global_status_threads_running{job=\"mysql\"}", "legendFormat": "运行中"},
-            {"refId": "C", "expr": "mysql_global_variables_max_connections{job=\"mysql\"}", "legendFormat": "连接上限"}
+            {"refId": "A", "expr": "mysql_global_status_threads_connected{job=\"mysql-exporter\"}", "legendFormat": "已连接"},
+            {"refId": "B", "expr": "mysql_global_status_threads_running{job=\"mysql-exporter\"}", "legendFormat": "运行中"},
+            {"refId": "C", "expr": "mysql_global_variables_max_connections{job=\"mysql-exporter\"}", "legendFormat": "连接上限"}
           ]
         },
         {
@@ -512,7 +512,7 @@ data:
           "targets": [
             {
               "refId": "A",
-              "expr": "sum by (command) (rate(mysql_global_status_commands_total{job=\"mysql\",command=~\"(?i)select|insert|update|delete\"}[5m]))",
+              "expr": "sum by (command) (rate(mysql_global_status_commands_total{job=\"mysql-exporter\",command=~\"(?i)select|insert|update|delete\"}[5m]))",
               "legendFormat": "{{command}}"
             }
           ]
@@ -526,8 +526,8 @@ data:
           "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
           "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
           "targets": [
-            {"refId": "A", "expr": "rate(mysql_global_status_innodb_row_lock_waits{job=\"mysql\"}[5m])", "legendFormat": "行锁等待"},
-            {"refId": "B", "expr": "rate(mysql_global_status_slow_queries{job=\"mysql\"}[5m])", "legendFormat": "慢查询"}
+            {"refId": "A", "expr": "rate(mysql_global_status_innodb_row_lock_waits{job=\"mysql-exporter\"}[5m])", "legendFormat": "行锁等待"},
+            {"refId": "B", "expr": "rate(mysql_global_status_slow_queries{job=\"mysql-exporter\"}[5m])", "legendFormat": "慢查询"}
           ]
         },
         {
@@ -540,8 +540,8 @@ data:
           "fieldConfig": {"defaults": {"unit": "ops", "min": 0}, "overrides": []},
           "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
           "targets": [
-            {"refId": "A", "expr": "rate(mysql_global_status_innodb_buffer_pool_read_requests{job=\"mysql\"}[5m])", "legendFormat": "逻辑读"},
-            {"refId": "B", "expr": "rate(mysql_global_status_innodb_buffer_pool_reads{job=\"mysql\"}[5m])", "legendFormat": "物理读"}
+            {"refId": "A", "expr": "rate(mysql_global_status_innodb_buffer_pool_read_requests{job=\"mysql-exporter\"}[5m])", "legendFormat": "逻辑读"},
+            {"refId": "B", "expr": "rate(mysql_global_status_innodb_buffer_pool_reads{job=\"mysql-exporter\"}[5m])", "legendFormat": "物理读"}
           ]
         },
         {

@@ -74,8 +74,8 @@ flowchart LR
 下单事务按以下顺序执行。
 
 1. 校验已登录买家、请求上限，按 SKU 合并重复行并排序。认领幂等记录，相同键和相同规范请求返回原订单，相同键不同请求返回 409。
-2. 按固定顺序锁定涉及的商品、SKU，再检查上架、启用及价格。商品编辑和上下架使用相同锁顺序，避免与结算竞态。
-3. 每个 SKU 执行带 `available >= quantity` 条件的库存更新，将 available 减少、reserved 增加。任何一行失败回滚整单。
+2. 买家行锁串行化同一买家下单，报价时锁定 SKU 及库存，重新检查上架、启用和价格。
+3. 按 SKU 顺序获取库存悲观写锁，保留版本校验。在同一事务校验可用量、减少 available、增加 reserved，任一行失败回滚整单。
 4. 保存待支付订单、快照、预留、库存流水和审计。清理本次已购买数量的购物车内容时锁定对应购物车行，保留并发新增的数量。
 5. 同一事务保存幂等资源引用。提交成功后更新进程内业务指标，返回订单。
 
@@ -99,7 +99,7 @@ stateDiagram-v2
 
 | 动作 | 原子业务变化 | 重试或冲突处理 |
 | --- | --- | --- |
-| 支付成功 | 锁订单，检查待支付且 DB 当前时间早于 expires_at，记录成功支付，reserved 减少，预留变 CONSUMED，订单变 PAID | 已成功返回原结果，已取消或过期返回 409 |
+| 支付成功 | 锁订单，检查待支付且 应用 UTC 时间早于 expires_at，记录成功支付，reserved 减少，预留变 CONSUMED，订单变 PAID | 已成功返回原结果，已取消或过期返回 409 |
 | 模拟支付失败 | 保存失败尝试，订单仍待支付，保留库存至有效期 | 新尝试使用新键，同一尝试返回原结果 |
 | 取消或到期 | 锁订单，预留从 RESERVED 变 RELEASED，reserved 减少、available 增加，订单变 CANCELLED | 已取消返回现态，已支付拒绝取消并进入退款流程 |
 | 发货 | 锁订单，校验 PAID 且无处理中退款，保存物流快照，订单变 SHIPPED | 一单一物流，重复操作返回原记录 |
@@ -110,7 +110,7 @@ stateDiagram-v2
 
 首版采用整单全量可再次销售的退货，损坏商品处置后续扩展。退款申请状态采用 REQUESTED、WAITING_RETURN、SUCCEEDED、REJECTED，申请与订单一起加锁，支付和退款由服务端固定规则决定金额和结果。模拟支付只允许当前买家操作自己的订单，模拟失败由演示 profile 的受控参数提供。
 
-使用 Spring 定时任务每 30 秒分批查找过期待支付订单，每批最多 50 条，再逐单事务检查状态并关闭。使用数据库当前时间判定过期。重启后扫描补偿，同一单被多个实例选中时由订单锁和状态检查保证一次释放。支付入口也即时检查过期，控制任务处理延迟。
+使用 Spring 定时任务每 30 秒分批查找过期待支付订单，每批最多 50 条，再逐单事务检查状态并关闭。使用应用 UTC 时间判定过期。重启后扫描补偿，同一单被多个实例选中时由订单锁和状态检查保证一次释放。支付入口也即时检查过期，控制任务处理延迟。
 
 真实外部支付接入时，需要补充异步通知认证、对账、已扣款但订单关闭的补偿和退款重试设计，再切换适配器。
 
@@ -138,7 +138,7 @@ stateDiagram-v2
 
 ## 7. 监控与流量契约
 
-Spring Boot 管理端口规划为 9091，业务端口 8080。内网管理 Service 暴露 health、prometheus，业务 Nginx 拒绝 `/actuator` 及子路径。Prometheus 直接采集管理 Service，抓取间隔初始 15 秒。接入前实测网络范围，仅允许监控来源访问管理端口。Flannel 当前能力下先确认 NetworkPolicy 是否有执行组件，再采用有效的网络隔离措施。
+Spring Boot 管理端口默认为 9091，业务端口 8080。内网管理 Service 暴露 health、info、prometheus，业务 Nginx 拒绝 `/actuator` 及子路径。Prometheus 直接采集管理 Service，抓取间隔初始 15 秒。接入前实测网络范围，仅允许监控来源访问管理端口。Flannel 当前能力下先确认 NetworkPolicy 是否有执行组件，再采用有效的网络隔离措施。
 
 ### 基础指标
 
@@ -159,7 +159,7 @@ Spring Boot 管理端口规划为 9091，业务端口 8080。内网管理 Servic
 | --- | --- | --- |
 | `shop_order_creations_total` | Counter，traffic_source=browser/simulator | 新订单事务提交后 |
 | `shop_order_rejected_total` | Counter，reason=stock/price/invalid/conflict/system | 每次下单尝试的终态失败，重试会新增尝试 |
-| `shop_payment_attempts_total` | Counter，result=success/failed/expired | 新支付尝试提交后 |
+| `shop_payment_attempts_total` | Counter，result=success/failed/expired | success/failed 提交后计数，expired 拒绝时计数（006-R 待修） |
 | `shop_order_cancelled_total` | Counter，reason=buyer/expired | 真正取消事务提交后 |
 | `shop_refund_completed_total` | Counter，stage=before_shipment/returned | 新退款成功提交后 |
 | `shop_inventory_reservations_total` | Counter，result=success/insufficient | 每次预留操作的最终结果 |
@@ -173,7 +173,7 @@ Spring Boot 管理端口规划为 9091，业务端口 8080。内网管理 Servic
 
 指标标签使用路由模板、结果枚举、状态和受控流量来源。请求 ID、买家 ID、订单 ID、SKU ID 和异常全文记录到脱敏日志。日志采用 JSON，包含时间、级别、应用版本、请求 ID、路由模板、状态码、耗时、错误码及必要业务引用，屏蔽地址、联系方式、密码、Cookie、Token 和 SQL 参数。
 
-Agent1 提供 k6 脚本，支持仅浏览与完整购买两种模式。起始总速率 1 请求/秒、并发上限 2、运行 10 分钟，默认人工启动且到期退出。HTTP 超时、有限重试、合成买家、独立库存和运行 ID 随脚本交付。流量标识只用于实验筛选，前端传入值经服务端枚举归一化。压测错误连续 1 分钟高于 5% 时停止，并允许人工立即中断。高峰参数在基线记录后调整。
+Agent1 提供 k6 脚本，支持仅浏览与完整购买两种模式。起始总速率 1 请求/秒、并发上限 2、运行 10 分钟，默认人工启动且到期退出。HTTP 超时、有限重试、合成买家、独立库存和运行 ID 随脚本交付。流量标识只用于实验筛选，前端传入值经服务端枚举归一化。运行满 1 分钟后，累计错误率高于 5% 时停止，并允许人工立即中断。高峰参数在基线记录后调整。
 
 ### 面板与告警
 
@@ -183,7 +183,7 @@ Agent1 提供 k6 脚本，支持仅浏览与完整购买两种模式。起始总
 
 ## 8. S2 部署、数据与恢复
 
-开发与首次业务验收沿用本机或 S4 Compose。S2 采用现有 containerd 与 Kubernetes，镜像在开发/构建节点生成并以提交标识和 digest 部署。`shop` 命名空间先运行单副本后端、前端、MySQL，Prometheus 和 Grafana 继续在 S3 采集。
+开发与首次业务验收沿用本机或 S4 Compose。S2 采用现有 containerd 与 Kubernetes，[S4 构建并离线交付](../aiops/handoffs/shop-offline.md)，前后端按唯一版本标签部署并记录内容 digest。`shop` 命名空间先运行单副本后端、前端、MySQL，Prometheus 和 Grafana 继续在 S3 采集。
 
 | 组件 | 候选 CPU request/limit | 候选内存 request/limit |
 | --- | --- | --- |
@@ -202,7 +202,7 @@ startup probe 容忍 JVM 与迁移启动过程，liveness 只检测进程存活�
 
 内部 Service 连接 Nginx、backend 和 mysql。正式业务入口采用 HTTPS Ingress，控制器、域名和证书来源在部署任务核对，现阶段保留占位符。Cookie secure 在 HTTPS 环境启用。需要的 TLS 工作随实际入口集中解释和验证。数据库和管理端口仅走内网，凭证通过运行环境 Secret 注入，应用 ServiceAccount 关闭无用 token 挂载。
 
-数据库每日逻辑备份，初始保留 7 份，将备份加密副本存到独立于 S2 磁盘的受控位置 `<BACKUP_DESTINATION>`。学习环境目标 RPO 24 小时、RTO 2 小时，恢复演练后登记实测值。首次上线前执行一次独立测试卷恢复，核对订单、支付、库存与审计一致性。应用回滚选择与当前 schema 兼容的镜像，涉及业务数据恢复时先明确恢复点及期间数据影响。
+正式上线目标（007-R 暂缓，当前仅使用新建实验库）：数据库每日逻辑备份，初始保留 7 份，将备份加密副本存到独立于 S2 磁盘的受控位置 `<BACKUP_DESTINATION>`。学习环境目标 RPO 24 小时、RTO 2 小时，恢复演练后登记实测值。首次上线前执行一次独立测试卷恢复，核对订单、支付、库存与审计一致性。应用回滚选择与当前 schema 兼容的镜像，涉及业务数据恢复时先明确恢复点及期间数据影响。
 
 ## 9. 后续缓存与消息
 
@@ -217,9 +217,9 @@ Redis 先缓存商品读数据，短 TTL 配合提交后的失效处理，确认
 | AIOPS-SHOP-003 | Agent1 | 买家身份、地址、购物车、库存基础、SKU 保留、增量迁移 | 两个买家隔离，后台权限正确，补货可售，旧 V3 升级保留数据 |
 | AIOPS-SHOP-004 | Agent1 | 报价、订单、支付、取消、超时关闭与指标 | 浏览器完成购买，最后一件并发、重复请求、价格变化、支付取消竞争通过 |
 | AIOPS-SHOP-005 | Agent1 | 发货、收货、全额退款、退货入库、运营审计 | 一单履约和两条退款路径通过，重复操作库存与支付记录一致 |
-| AIOPS-SHOP-006 | Agent1 | 管理端口、直方图、JSON 日志、k6、三页面板和告警候选配置 | 10 分钟低频脚本，实际指标与脚本动作相符，聚合可从数据库重建 |
-| AIOPS-SHOP-007 | Agent2 | S2 Kubernetes、存储、抓取接入、告警与备份恢复实施 | 交易、指标、日志定位、应用重启、备份恢复和告警恢复一次集中验收 |
-| AIOPS-SHOP-008 | Agent1 | Redis、RabbitMQ、Outbox、消费者幂等 | 缓存故障回源、重复消息、消费暂停与恢复，重测资源 |
+| AIOPS-SHOP-006 | Agent1 | 应用观测、脚本与候选配置 | 端点、短时冒烟与静态检查，整改见 [006-R](../aiops/reviews/shop-readiness.md) |
+| AIOPS-SHOP-007 | Agent2 分阶段实施，Agent1 负责 I 和 K | 离线镜像、清单、持久化、交易、采集、面板、告警与演练 | 按[部署交接](../aiops/handoffs/shop-s2.md)分阶段集中验收 |
+| AIOPS-SHOP-008 | Agent1 | 最小发布回滚后先 A 缓存，再 B 消息 | 分别验证缓存收益与故障回源、重复投递与积压恢复 |
 
 Agent1 为每个交付提供前后端、迁移、接口契约、运行说明和验收脚本。交易相关并发与数据库约束使用真实 MySQL 8.4 验证，H2 可继续用于快速单测。每阶段只回归受影响流程和现有商品主路径，日常构建和接口检查可合并执行，集中提交一份结果与失败摘要。
 

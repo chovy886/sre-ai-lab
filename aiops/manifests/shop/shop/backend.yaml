@@ -7,7 +7,7 @@ data:
   SHOP_COOKIE_SECURE: "true"
   SHOP_MANAGEMENT_PORT: "9091"
   SHOP_ENV: "shop-staging"
-  SHOP_APP_VERSION: "pending-007a"
+  SHOP_APP_VERSION: "pending-image"
   JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError"
 ---
 apiVersion: apps/v1
@@ -33,15 +33,15 @@ spec:
       serviceAccountName: shop-workload
       automountServiceAccountToken: false
       nodeSelector:
-        kubernetes.io/hostname: s2-node-pending-007a
+        kubernetes.io/hostname: node2
       terminationGracePeriodSeconds: 40
       securityContext:
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: backend
-          image: registry.invalid/sre-shop/backend:pending-007a
-          imagePullPolicy: IfNotPresent
+          image: registry.invalid/sre-shop/backend:pending-image
+          imagePullPolicy: Never
           ports:
             - name: http
               containerPort: 8080

@@ -19,8 +19,59 @@ groups:
           locate: "检查 up{job=\"shop-backend\"}、backend Pod/Service、9091 抓取链路与最近发布。"
           recovery: "目标连续恢复 up=1，且 backend-management Service 的 metrics 探针成功。"
 
+      - alert: ShopBusinessProbeTargetMissing
+        expr: absent(up{job="shop-business-probe"})
+        for: 2m
+        labels:
+          severity: critical
+          service: sre-shop
+          component: monitoring
+        annotations:
+          summary: "商城业务探测目标序列缺失"
+          description: "shop-business-probe 连续 2 分钟没有 up 序列，采集任务可能被删除、改名或尚未加载。"
+          owner: "Agent2 运维值班；Agent1 维护候选配置"
+          impact: "入口探测没有运行，无法判断买家入口是否可用。"
+          locate: "检查 Prometheus 配置中的 shop-business-probe job、规则重载和 scrape 状态。"
+          recovery: "shop-business-probe 的 up 序列恢复，并由抓取或结果告警继续判断实际状态。"
+
+      - alert: ShopBusinessProbeScrapeFailed
+        expr: up{job="shop-business-probe"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: sre-shop
+          component: monitoring
+        annotations:
+          summary: "商城业务探测采集失败"
+          description: "Prometheus 连续 2 分钟无法抓取 shop-business-probe，probe_success 可能同时消失。"
+          owner: "Agent2 运维值班；Agent1 维护候选配置"
+          impact: "Blackbox 无法返回探测结果，入口健康状态不可判断。"
+          locate: "检查 up、Blackbox Exporter Pod/Service、监控抓取链路和最近配置变更。"
+          recovery: "up 连续 2 分钟恢复为 1，且 probe_success 重新出现。"
+
+      - alert: ShopBusinessProbeResultMissing
+        expr: |
+          up{job="shop-business-probe"} == 1
+          unless on(job, instance)
+          probe_success{job="shop-business-probe"}
+        for: 2m
+        labels:
+          severity: critical
+          service: sre-shop
+          component: monitoring
+        annotations:
+          summary: "商城业务探测返回结果缺失"
+          description: "shop-business-probe 抓取成功但没有返回 probe_success，无法用探测结果判断入口健康。"
+          owner: "Agent2 运维值班；Agent1 维护候选配置"
+          impact: "Blackbox 目标可达但探测模块或结果解析异常，入口故障可能被漏报。"
+          locate: "检查 Blackbox 模块配置、探测日志、指标名称和 promtool 配置校验结果。"
+          recovery: "up=1 时 probe_success 连续恢复出现，并能区分 0 或 1。"
+
       - alert: ShopBusinessProbeFailed
-        expr: probe_success{job="shop-business-probe"} == 0
+        expr: |
+          probe_success{job="shop-business-probe"} == 0
+          and on(job, instance)
+          up{job="shop-business-probe"} == 1
         for: 2m
         labels:
           severity: critical
@@ -125,7 +176,6 @@ groups:
         expr: |
           absent(up{job="shop-backend"})
           or absent(up{job="mysql-exporter"})
-          or absent(up{job="shop-business-probe"})
         for: 2m
         labels:
           severity: critical
@@ -133,11 +183,11 @@ groups:
           component: monitoring
         annotations:
           summary: "商城监控目标序列缺失"
-          description: "三类商城采集 job 中至少一个没有 up 序列，采集配置可能缺失或被移除。"
+          description: "后端管理或 MySQL Exporter 采集 job 没有 up 序列，采集配置可能缺失或被移除。"
           owner: "Agent2 运维值班；Agent1 维护候选配置"
           impact: "对应组件即使故障也可能没有告警，不能把无数据当作健康。"
           locate: "检查 Prometheus 配置、shop 抓取片段、job 名称和最近一次配置重载。"
-          recovery: "三类 up 序列全部恢复，且采集目标状态符合预期。"
+          recovery: "两类 up 序列全部恢复，且采集目标状态符合预期。"
 
       - alert: ShopMysqlExporterUnavailable
         expr: |
@@ -240,19 +290,33 @@ groups:
         expr: |
           absent(shop_inventory_reconciliation_last_success_timestamp_seconds{job="shop-backend"})
           or
-          time() - max(shop_inventory_reconciliation_last_success_timestamp_seconds{job="shop-backend"}) > 900
+          (
+            max(shop_inventory_reconciliation_last_success_timestamp_seconds{job="shop-backend"}) == 0
+            and on()
+            (
+              time() - max(process_start_time_seconds{job="shop-backend"}) > 600
+            )
+          )
+          or
+          (
+            max(shop_inventory_reconciliation_last_success_timestamp_seconds{job="shop-backend"}) > 0
+            and on()
+            (
+              time() - max(shop_inventory_reconciliation_last_success_timestamp_seconds{job="shop-backend"}) > 900
+            )
+          )
         for: 2m
         labels:
           severity: warning
           service: sre-shop
           component: inventory
         annotations:
-          summary: "库存对账超过 15 分钟未完整成功"
-          description: "低频对账默认每 5 分钟运行；失败轮次保留旧错配值、差异和成功时间。"
+          summary: "库存对账连续未完整成功"
+          description: "启动后宽限 10 分钟等待首次成功；成功后超过 15 分钟未推进则告警。失败轮次保留旧结果。"
           owner: "Agent2 运维值班；Agent1 维护对账任务"
           impact: "库存占用一致性监控可能停留在旧结果。"
-          locate: "查看 shop_inventory_reconciliation_failures_total、应用异常类型与数据库负载。"
-          recovery: "完整对账成功并推进时间，错配结果与数据库一致。"
+          locate: "确认是否从未成功：核对进程启动时间、当前时间、shop_inventory_reconciliation_failures_total、异常类型和数据库负载。"
+          recovery: "首次等待期内无需处理；超过宽限后需一次完整对账成功并推进时间，错配结果与数据库一致。"
 
       - alert: ShopInventoryReconciliationFailures
         expr: increase(shop_inventory_reconciliation_failures_total{job="shop-backend"}[15m]) > 0

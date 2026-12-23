@@ -3,8 +3,9 @@ kind: Kustomization
 namespace: shop
 resources:
   - namespace.yaml
-  - storage.pending.yaml
+  - storage.yaml
   - mysql.yaml
+  - mysql-exporter.yaml
   - backend.yaml
   - frontend.yaml
   - services-network.yaml

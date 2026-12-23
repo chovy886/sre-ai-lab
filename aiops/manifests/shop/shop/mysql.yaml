@@ -17,12 +17,14 @@ spec:
     spec:
       serviceAccountName: shop-workload
       automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: node2
       securityContext:
         fsGroup: 999
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: prepare-data-directory
-          image: registry.invalid/mysql:8.4.4-pending-007a
+          image: registry.invalid/mysql:8.4.4-pending-image
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -40,7 +42,7 @@ spec:
               mountPath: /var/lib/mysql
       containers:
         - name: mysql
-          image: registry.invalid/mysql:8.4.4-pending-007a
+          image: registry.invalid/mysql:8.4.4-pending-image
           imagePullPolicy: IfNotPresent
           args:
             - --character-set-server=utf8mb4
@@ -115,51 +117,6 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/mysql
-        - name: metrics
-          image: registry.invalid/prom/mysqld-exporter:v0.17.1-pending-007a
-          imagePullPolicy: IfNotPresent
-          args:
-            - --mysqld.address=127.0.0.1:3306
-            - --mysqld.username=$(MYSQL_EXPORTER_USER)
-          ports:
-            - name: metrics
-              containerPort: 9104
-          env:
-            - name: MYSQL_EXPORTER_USER
-              valueFrom:
-                secretKeyRef:
-                  name: shop-mysql-exporter
-                  key: username
-            - name: MYSQLD_EXPORTER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: shop-mysql-exporter
-                  key: password
-          readinessProbe:
-            httpGet:
-              path: /metrics
-              port: metrics
-            periodSeconds: 10
-            timeoutSeconds: 3
-          livenessProbe:
-            httpGet:
-              path: /metrics
-              port: metrics
-            periodSeconds: 30
-            timeoutSeconds: 5
-          resources:
-            requests:
-              cpu: 20m
-              memory: 32Mi
-            limits:
-              cpu: 100m
-              memory: 64Mi
-          securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: [ALL]
       volumes:
         - name: data
           persistentVolumeClaim:

@@ -38,6 +38,8 @@ tests:
     input_series:
       - series: 'probe_success{job="shop-business-probe"}'
         values: '1 1 0 0 0 1 1'
+      - series: 'up{job="shop-business-probe"}'
+        values: '1 1 1 1 1 1 1'
     alert_rule_test:
       - eval_time: 1m
         alertname: ShopBusinessProbeFailed
@@ -59,6 +61,129 @@ tests:
               recovery: "业务探测连续 2 分钟成功，公网或受控入口可完成只读商品请求。"
       - eval_time: 6m
         alertname: ShopBusinessProbeFailed
+        exp_alerts: []
+
+  - name: a probe scrape failure and missing result are distinct and do not duplicate each other
+    interval: 1m
+    input_series:
+      - series: 'up{job="shop-business-probe"}'
+        values: '0 0 0 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ShopBusinessProbeScrapeFailed
+        exp_alerts:
+          - exp_labels:
+              job: shop-business-probe
+              severity: critical
+              service: sre-shop
+              component: monitoring
+            exp_annotations:
+              summary: "商城业务探测采集失败"
+              description: "Prometheus 连续 2 分钟无法抓取 shop-business-probe，probe_success 可能同时消失。"
+              owner: "Agent2 运维值班；Agent1 维护候选配置"
+              impact: "Blackbox 无法返回探测结果，入口健康状态不可判断。"
+              locate: "检查 up、Blackbox Exporter Pod/Service、监控抓取链路和最近配置变更。"
+              recovery: "up 连续 2 分钟恢复为 1，且 probe_success 重新出现。"
+      - eval_time: 2m
+        alertname: ShopBusinessProbeFailed
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ShopBusinessProbeResultMissing
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ShopBusinessProbeTargetMissing
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ShopBusinessProbeScrapeFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ShopBusinessProbeResultMissing
+        exp_alerts:
+          - exp_labels:
+              job: shop-business-probe
+              severity: critical
+              service: sre-shop
+              component: monitoring
+            exp_annotations:
+              summary: "商城业务探测返回结果缺失"
+              description: "shop-business-probe 抓取成功但没有返回 probe_success，无法用探测结果判断入口健康。"
+              owner: "Agent2 运维值班；Agent1 维护候选配置"
+              impact: "Blackbox 目标可达但探测模块或结果解析异常，入口故障可能被漏报。"
+              locate: "检查 Blackbox 模块配置、探测日志、指标名称和 promtool 配置校验结果。"
+              recovery: "up=1 时 probe_success 连续恢复出现，并能区分 0 或 1。"
+
+  - name: a missing probe target fires separately and clears when its up series returns
+    interval: 1m
+    input_series:
+      - series: 'up{job="shop-business-probe"}'
+        values: '_ _ _ _ 1 1 1'
+      - series: 'up{job="shop-backend"}'
+        values: '1 1 1 1 1 1 1'
+      - series: 'up{job="mysql-exporter"}'
+        values: '1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ShopBusinessProbeTargetMissing
+        exp_alerts:
+          - exp_labels:
+              job: shop-business-probe
+              severity: critical
+              service: sre-shop
+              component: monitoring
+            exp_annotations:
+              summary: "商城业务探测目标序列缺失"
+              description: "shop-business-probe 连续 2 分钟没有 up 序列，采集任务可能被删除、改名或尚未加载。"
+              owner: "Agent2 运维值班；Agent1 维护候选配置"
+              impact: "入口探测没有运行，无法判断买家入口是否可用。"
+              locate: "检查 Prometheus 配置中的 shop-business-probe job、规则重载和 scrape 状态。"
+              recovery: "shop-business-probe 的 up 序列恢复，并由抓取或结果告警继续判断实际状态。"
+      - eval_time: 2m
+        alertname: ShopBusinessProbeScrapeFailed
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ShopBusinessProbeResultMissing
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ShopBusinessProbeFailed
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ShopBusinessProbeTargetMissing
+        exp_alerts: []
+
+  - name: a missing probe result fires only while the scrape target itself is healthy
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="shop-business-probe"}'
+        values: '_ _ _ _ _ _ 1 1'
+      - series: 'up{job="shop-business-probe"}'
+        values: '1 1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ShopBusinessProbeResultMissing
+        exp_alerts:
+          - exp_labels:
+              job: shop-business-probe
+              severity: critical
+              service: sre-shop
+              component: monitoring
+            exp_annotations:
+              summary: "商城业务探测返回结果缺失"
+              description: "shop-business-probe 抓取成功但没有返回 probe_success，无法用探测结果判断入口健康。"
+              owner: "Agent2 运维值班；Agent1 维护候选配置"
+              impact: "Blackbox 目标可达但探测模块或结果解析异常，入口故障可能被漏报。"
+              locate: "检查 Blackbox 模块配置、探测日志、指标名称和 promtool 配置校验结果。"
+              recovery: "up=1 时 probe_success 连续恢复出现，并能区分 0 或 1。"
+      - eval_time: 2m
+        alertname: ShopBusinessProbeScrapeFailed
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ShopBusinessProbeTargetMissing
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: ShopBusinessProbeFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ShopBusinessProbeResultMissing
         exp_alerts: []
 
   - name: missing expected business series fires without pretending no data is healthy
@@ -144,4 +269,74 @@ tests:
               recovery: "下一轮无失败扫描完成后时间重新推进，失败计数不再增长。"
       - eval_time: 6m
         alertname: ShopExpiryScanStale
+        exp_alerts: []
+
+  - name: inventory reconciliation startup grace does not alert before the first scheduled run
+    interval: 1m
+    input_series:
+      - series: 'shop_inventory_reconciliation_last_success_timestamp_seconds{job="shop-backend"}'
+        values: '0x5 315x12'
+      - series: 'process_start_time_seconds{job="shop-backend"}'
+        values: '0x17'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ShopInventoryReconciliationStale
+        exp_alerts: []
+
+  - name: inventory reconciliation that never succeeds alerts only after startup grace then recovers
+    interval: 1m
+    input_series:
+      - series: 'shop_inventory_reconciliation_last_success_timestamp_seconds{job="shop-backend"}'
+        values: '0x14 900 900'
+      - series: 'process_start_time_seconds{job="shop-backend"}'
+        values: '0x17'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ShopInventoryReconciliationStale
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ShopInventoryReconciliationStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: sre-shop
+              component: inventory
+            exp_annotations:
+              summary: "库存对账连续未完整成功"
+              description: "启动后宽限 10 分钟等待首次成功；成功后超过 15 分钟未推进则告警。失败轮次保留旧结果。"
+              owner: "Agent2 运维值班；Agent1 维护对账任务"
+              impact: "库存占用一致性监控可能停留在旧结果。"
+              locate: "确认是否从未成功：核对进程启动时间、当前时间、shop_inventory_reconciliation_failures_total、异常类型和数据库负载。"
+              recovery: "首次等待期内无需处理；超过宽限后需一次完整对账成功并推进时间，错配结果与数据库一致。"
+      - eval_time: 15m
+        alertname: ShopInventoryReconciliationStale
+        exp_alerts: []
+
+  - name: published inventory reconciliation goes stale after fifteen minutes and clears on success
+    interval: 1m
+    input_series:
+      - series: 'shop_inventory_reconciliation_last_success_timestamp_seconds{job="shop-backend"}'
+        values: '300x23 1440'
+      - series: 'process_start_time_seconds{job="shop-backend"}'
+        values: '0x27'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ShopInventoryReconciliationStale
+        exp_alerts: []
+      - eval_time: 23m
+        alertname: ShopInventoryReconciliationStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: sre-shop
+              component: inventory
+            exp_annotations:
+              summary: "库存对账连续未完整成功"
+              description: "启动后宽限 10 分钟等待首次成功；成功后超过 15 分钟未推进则告警。失败轮次保留旧结果。"
+              owner: "Agent2 运维值班；Agent1 维护对账任务"
+              impact: "库存占用一致性监控可能停留在旧结果。"
+              locate: "确认是否从未成功：核对进程启动时间、当前时间、shop_inventory_reconciliation_failures_total、异常类型和数据库负载。"
+              recovery: "首次等待期内无需处理；超过宽限后需一次完整对账成功并推进时间，错配结果与数据库一致。"
+      - eval_time: 24m
+        alertname: ShopInventoryReconciliationStale
         exp_alerts: []

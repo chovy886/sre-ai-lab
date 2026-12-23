@@ -73,7 +73,6 @@ public class OrderExpiryTransactionService {
                 order.getId(),
                 "订单 " + order.getOrderNo() + " 支付超时关闭，释放预占库存");
         metrics.orderCancelled("expired");
-        metrics.paymentAttempted("expired");
         return true;
     }
 }

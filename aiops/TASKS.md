@@ -21,7 +21,7 @@
 
 ### Java 电商交易与观测任务
 
-任务依据[架构](../docs/COMMERCE_ARCHITECTURE.md)和[开发交接](handoffs/commerce-core-agent1.md)。各阶段验收后接下一项，003 可基于现有商品交付启动。
+当前按[离线交付](handoffs/shop-offline.md)推进。007-I 开发与 A 剩余参数确认并行，A 实测导入后 K 定稿。[原复核](reviews/shop-s2-preflight.md)其余要求保留。
 
 | 任务 ID | 任务 | 唯一 Owner | 状态 | 依赖 | 验收 | 分支、写集、证据 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -29,11 +29,20 @@
 | AIOPS-SHOP-003 | 买家与交易基础 | Agent1 | DONE | SHOP-001 商品交付，架构设计 | 身份隔离、地址购物车、库存调整、SKU 保留与 V3 升级 | `main`（基线 `0dd82f1`），已随 `fda5fde` 交付并推送。交付独立买家身份域、地址版本控制、持久化购物车、SKU 库存与幂等流水、SKU 停用保留、V4 迁移及商城/后台操作界面。验证：后端 9 个测试通过，`npm run build` 通过；MySQL 8.0.28 旧 V3 升级后原有 28 商品/60 SKU 的 ID 与内容校验值不变、27 张图保留并新增 60 条零库存，空库 V1～V4 得到 8 分类/27 商品/59 SKU/59 库存；后端重启后地址、购物车与库存仍在，重复调整请求不重复入账。2026-12-21 用户确认随 003～005 一并完成的 S4 集中验收通过，任务转 `DONE`；少量非阻塞 bug 待补充细节后另立修复项；详见[开发交接](handoffs/commerce-core-agent1.md) |
 | AIOPS-SHOP-004 | 订单、库存预留与模拟支付 | Agent1 | DONE | SHOP-003 | 一笔购买、最后一件并发、幂等、支付取消竞争及过期补偿 | `main`（实现提交 `fda5fde`）；写集：`applications/shop/`、任务/项目/全局状态及开发交接。交付 V5、服务端报价与快照、原子库存预留、模拟支付/失败、取消与支付超时补偿、购物车增量清理、顾客/运营订单接口及商城订单页面、业务 Counter/Gauge。2026-12-21 验证：后端 13 项 0 失败、前端生产构建通过；MySQL 8.0.28 V4→V5 保真升级、单请求购买支付、重启持久化通过；真实并发最后一件恰一单成功、另一请求返回 `STOCK_INSUFFICIENT`，竞争后 `0/1`、取消后 `1/0`，支付/取消竞争仅一个终态。用户确认随 003～005 一并完成的 S4 集中验收通过，任务转 `DONE`；少量非阻塞 bug 待补充细节后另立修复项 |
 | AIOPS-SHOP-005 | 履约、全额退款与审计 | Agent1 | DONE | SHOP-004 | 发货收货、未发货退款、退货入库及重复操作一致 | `main`，开发基线 `db5b689`，已随提交 `3d791f1` 提交推送；写集：`applications/shop/`、任务/项目/全局状态及开发交接。交付 V6 迁移（`shipment`、`refund_request`、`audit_event`）、整单发货与确认收货、未发货直接退款、已发货/已完成退货入库后退款、仅 `REQUESTED` 可驳回与拒绝后重提、幂等与状态竞争约束、库存 `REFUND_RESTOCK` 唯一回补、运营审计查询与 `shop.refund.completed` 指标，以及商城「我的订单」和后台「订单与售后 / 运营审计」页面。2026-12-21 验证：后端 16 项 0 失败、前端 `npm run build` 通过；MySQL 8.0.28 旧 V5 库原地升级 V6 保留 28 商品/60 SKU/1 订单/60 库存，真实 HTTP 完成注册→下单→支付→发货→收货→申请→审核→退货→入库退款→幂等重放，订单 `REFUNDED`、退款 `SUCCEEDED`、库存 `10/0→9/0→10/0`、回补流水 1 条、支付 1 条、审计 9 条，后端重启后数据与 Gauge 保留。用户确认 S4 集中验收通过，任务转 `DONE`；少量非阻塞 bug 待补充细节后另立修复项；详见[开发交接](handoffs/commerce-core-agent1.md) |
-| AIOPS-SHOP-006 | 应用观测、模拟流量与面板 | Agent1 | REVIEW | SHOP-005（DONE），开发中同步埋点 | 管理端口隔离、直方图、JSON 日志、10 分钟流量、面板查询 | `main`，开发基线 `3d791f1`，已随提交 `cd44691` 提交推送。写集：`applications/shop/`、`aiops/manifests/shop/`、任务/项目/全局状态及开发交接。2026-12-22 已交付：管理端口 `9091`/业务 Nginx 404 隔离、HTTP SLO histogram、ECS JSON 访问日志与错误码、业务快照新鲜度、k6 浏览/购买脚本、三页 Grafana 候选（10/12/12 面板）、抓取片段与六条告警候选。验证：后端 18 项 0 失败、前端生产构建通过；k6 `v2.4.0` inspect 与 H2 短时冒烟通过——浏览 0 失败，购买 4 笔/36 请求/0 失败、库存 `100→96`、模拟流量订单与支付 Counter 各 4。待验收：S4/S2 上 10 分钟基线、Compose 管理端口映射、三页查询与告警规则实查；由 `AIOPS-SHOP-007` 实施集群接线；详见[开发交接](handoffs/commerce-core-agent1.md) |
-| AIOPS-SHOP-007 | S2 部署、采集与恢复验收 | Agent2 | TODO | SHOP-006，容量、入口和备份目的地确认 | 交易、指标、告警恢复、重启与独立卷数据恢复 | 用户执行；实施时登记 Kubernetes 与监控写集，Agent1 配合配置实现 |
-| AIOPS-SHOP-006-R | 应用观测整改 | Agent1 | REVIEW | SHOP-006 应用已交付；原 006 结案仍需现场证据 | 过期拒绝计数、完整快照、探针、支付断言及库存对账测试 | `main`，2026-12-22 已交付并转独立复核。后端 27 项、Node 契约 7 项、前端构建和真实 H2 管理端点样本通过；证据与边界见[交接](handoffs/shop-006r-007k.md) |
-| AIOPS-SHOP-007-K | S2 部署清单与采集配置 | Agent1 | BLOCKED | 候选已完成；定稿依赖 007-A 环境参数与 007-B～G 现场验证 | 替换哨兵后渲染、引用与规则检查通过，现场部署及回滚有证据 | 2026-12-22 候选清单、三抓取 job、15 条告警和六组规则测试已交付；21 资源严格 schema 通过，解锁条件见[交接](handoffs/shop-006r-007k.md) |
-| AIOPS-SHOP-008 | Redis 与 RabbitMQ 集成 | Agent1 | TODO | SHOP-007，组件容量复核 | 缓存回源、Outbox 与消费者幂等、消息积压恢复 | applications/shop/、台账及交接；组件落点复核后确定 |
+| AIOPS-SHOP-006 | 应用观测、模拟流量与面板 | Agent1 | REVIEW | SHOP-005（DONE），开发中同步埋点 | 应用指标、端口、日志、脚本冒烟和配置静态检查 | `main`，开发基线 `3d791f1`，已随提交 `cd44691` 提交推送。写集：`applications/shop/`、`aiops/manifests/shop/`、任务/项目/全局状态及开发交接。2026-12-22 已交付：管理端口 `9091`/业务 Nginx 404 隔离、HTTP SLO histogram、ECS JSON 访问日志与错误码、业务快照新鲜度、k6 浏览/购买脚本、三页 Grafana 候选（10/12/12 面板）、抓取片段与六条告警候选。验证：后端 18 项 0 失败、前端生产构建通过；k6 `v2.4.0` inspect 与 H2 短时冒烟通过——浏览 0 失败，购买 4 笔/36 请求/0 失败、库存 `100→96`、模拟流量订单与支付 Counter 各 4。待 Agent1 汇总应用证据并确认结案。环境基线和在线查询归 007-C 至 F。[交接](handoffs/commerce-core-agent1.md) |
+| AIOPS-SHOP-006-R | 应用观测整改 | Agent1 | REVIEW | 006 已交付 | 过期拒绝计数、完整快照、探针、支付断言及对账测试 | `main`，[第二轮整改](handoffs/shop-006r-007k.md)已完成并转复核（工作区修改，未提交、未推送）。自动关单只计过期取消，支付过期仅对明确拒绝计数；后端全量 28 项、聚焦 13 项均 0 失败。真实 H2 用例验证无付款自动关单时支付过期增量 0/过期取消增量 1，两次明确拒绝夹一次关单为 2/1；快照、探针、k6 与对账证据保留。待 Agent3 按[复核](reviews/shop-s2-preflight.md)复验 |
+| AIOPS-SHOP-007-I | 离线构建、导出与导入脚本 | Agent1 | REVIEW | 已确认交付方式，不等 A 结案 | 脚本、发布清单、失败保护与本地测试 | `main`，2026-12-23 交付 [S4 构建/导出与 S2 校验/导入脚本](../applications/shop/scripts/README.md)及[交接](handoffs/shop-007i.md)，本轮修改在工作区，未提交、未推送。脚本从已推送提交经 `git archive` 串行构建，生成单个归档和发布清单；导入前核对提交、标签、平台、空间、SHA-256、归档内两条引用与配置摘要，导入后分别记录配置 ID 与 containerd 内容 digest，不清理旧镜像或操作集群。本地模拟 Docker/ctr 回归 13 组通过，覆盖成功、校验失败、平台不符、标签冲突、归档缺失、空间不足、导入失败及 Docker/OCI 归档。真实 S4 Docker、S2 containerd 与现场导入待 Agent2 按 007-A 验证 |
+| AIOPS-SHOP-007-A | 容量、离线镜像与隔离参数 | Agent2 | BLOCKED | 实测待 I 与选定版本；平台、镜像源和隔离可并行核对 | 归档校验、node2 两条引用及摘要、第三方镜像来源与隔离方案 | main，[四机盘点](handoffs/shop-s2.md)已回传，node2 与 10Gi 预算通过。复用快照，在原交接登记[首次导入](handoffs/shop-offline.md) |
+| AIOPS-SHOP-007-K | 部署清单与采集配置 | Agent1 | BLOCKED | 定稿待 007-I 完整本地引用与第三方镜像来源 | 前后端 Never、版本一致、无占位符、渲染和规则测试、回滚说明 | `main`，[交接](handoffs/shop-006r-007k.md)。按 007-A 固定 `node2`、`10Gi`、`/var/lib/sre-shop/mysql`；MySQL 与独立 `mysql-exporter` 就绪解耦。Kustomize 23 个资源经 kubeconform 1.30 严格模式全部通过；18 条规则、12 组规则场景通过；3 个面板 JSON 可解析，10 条 MySQL 查询统一为 `job="mysql-exporter"`。前后端已设 `Never` 与 `pending-image` 占位。仍待 007-I 完整本地引用、MySQL/Exporter/Blackbox 来源与固定 digest、CNI 执行和生命周期控制复核；现场执行归 B～G，Harbor/正式域名/独立备份暂缓 |
+| AIOPS-SHOP-007-B | 实验 MySQL 初始化与持久化 | Agent2 | TODO | A、K | 新卷样例重启保留，采集器故障不影响读写 | 不迁移 S4 数据，[实施交接](handoffs/shop-offline.md) |
+| AIOPS-SHOP-007-R | 独立备份与恢复验收 | Agent2 | BLOCKED | 用户暂缓，待独立目的地 | 新卷恢复、核对交易数据与恢复点、耗时 | 正式上线前必做，不阻塞可丢弃数据的内网实验 |
+| AIOPS-SHOP-007-C | 商城部署 | Agent2 | TODO | B、006-R | 浏览器完成交易，重启后订单可查，探针与端口符合设计 | 007 实施交接 |
+| AIOPS-SHOP-007-D | 应用与数据库采集 | Agent2 | TODO | C | 两个目标可查，原采集正常，数据库故障时可观察 JVM | 007 实施交接 |
+| AIOPS-SHOP-007-E | 业务基线与三页面板 | Agent2 | TODO | D | 浏览、购买各 10 分钟，核对库存、订单、指标与请求日志 | 007 实施交接 |
+| AIOPS-SHOP-007-F | 入口探测与通知 | Agent2 | TODO | E、通知目标确认 | 探测有效，失败、缺失、通知、恢复均有证据 | 007 实施交接 |
+| AIOPS-SHOP-007-G | 可重复流量与首次演练 | Agent2 | TODO | F、用户确认演练范围与停止条件 | 记录发现、定位、恢复时间线和脱敏证据 | 007 实施交接 |
+| AIOPS-SHOP-008-A | Redis 商品缓存 | Agent1 | TODO | G、最小 CI/CD 发布回滚验收、容量复核 | 同负载对比与缓存故障回源 | applications/shop/ |
+| AIOPS-SHOP-008-B | RabbitMQ 支付通知 | Agent1 | TODO | 008-A、容量复核 | Outbox、重复投递与积压恢复 | applications/shop/ |
 
 ### AIOPS-010 分阶段状态
 

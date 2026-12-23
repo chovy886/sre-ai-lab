@@ -1,5 +1,5 @@
-# DRAFT: capacity, node name and allowed path require Agent2's 007-A node2
-# inventory. This PV is deliberately pinned to a non-existent sentinel node.
+# Agent2 的 007-A 已确认 S2 node2 与 /var/lib/sre-shop/mysql 路径，
+# 首轮容量预算为 10Gi。该静态 PV 固定到 node2，并由 007-B 验证目录与恢复。
 apiVersion: v1
 kind: PersistentVolume
 metadata:
@@ -27,7 +27,7 @@ spec:
             - key: kubernetes.io/hostname
               operator: In
               values:
-                - s2-node-pending-007a
+                - node2
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

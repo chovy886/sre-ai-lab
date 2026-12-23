@@ -59,7 +59,7 @@ metadata:
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: shop-mysql
+    app.kubernetes.io/name: shop-mysql-exporter
   ports:
     - name: metrics
       port: 9104
@@ -107,11 +107,6 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
-        # Replace with the ingress controller's namespace from 007-A before
-        # exposing a route. The sentinel matches nothing and fails closed.
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: ingress-nginx-pending-007a
       ports:
         - protocol: TCP
           port: 80
@@ -160,6 +155,32 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: mysql-exporter
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: shop-mysql-exporter
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9104
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: shop-mysql
+      ports:
+        - protocol: TCP
+          port: 3306
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: mysql
 spec:
   podSelector:
@@ -175,9 +196,9 @@ spec:
         - protocol: TCP
           port: 3306
     - from:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: monitoring
+              app.kubernetes.io/name: shop-mysql-exporter
       ports:
         - protocol: TCP
-          port: 9104
+          port: 3306

@@ -370,28 +370,25 @@ class OrderFlowIntegrationTest {
         assertStock(fixture.firstSku(), 3, 2);
         jdbcTemplate.update("update shop_order set expires_at = ? where id = ?",
                 LocalDateTime.now(ZoneOffset.UTC).minusDays(1), expiring.id());
-        double expiredBefore = meterRegistry.get("shop.payment.attempts")
-                .tag("result", "expired").counter().count();
-        double successBefore = meterRegistry.get("shop.payment.attempts")
-                .tag("result", "success").counter().count();
-        double failedBefore = meterRegistry.get("shop.payment.attempts")
-                .tag("result", "failed").counter().count();
+        double expiredBefore = counterCount("shop.payment.attempts", "result", "expired");
+        double successBefore = counterCount("shop.payment.attempts", "result", "success");
+        double failedBefore = counterCount("shop.payment.attempts", "result", "failed");
+        double expiredCancellationsBefore = counterCount("shop.order.cancelled", "reason", "expired");
         assertThatThrownBy(() -> orderService.pay(buyer, expiring.id(), "expired-before-scan",
                 new PaymentRequest(PaymentOutcome.SUCCESS, "late-payment")))
                 .isInstanceOfSatisfying(ApiException.class,
                         ex -> assertThat(ex.code()).isEqualTo("ORDER_EXPIRED"));
-        assertThat(meterRegistry.get("shop.payment.attempts")
-                .tag("result", "expired").counter().count()).isEqualTo(expiredBefore + 1);
+        assertThat(counterCount("shop.payment.attempts", "result", "expired")).isEqualTo(expiredBefore + 1);
         assertStock(fixture.firstSku(), 3, 2);
-        assertThat(meterRegistry.get("shop.payment.attempts").tag("result", "success").counter().count())
-                .isEqualTo(successBefore);
-        assertThat(meterRegistry.get("shop.payment.attempts").tag("result", "failed").counter().count())
-                .isEqualTo(failedBefore);
+        assertThat(counterCount("shop.payment.attempts", "result", "success")).isEqualTo(successBefore);
+        assertThat(counterCount("shop.payment.attempts", "result", "failed")).isEqualTo(failedBefore);
 
         assertThat(expiryService.expireOne(expiring.id())).isTrue();
         assertStock(fixture.firstSku(), 5, 0);
-        assertThat(meterRegistry.get("shop.payment.attempts").tag("result", "expired").counter().count())
-                .isEqualTo(expiredBefore + 2);
+        assertThat(counterCount("shop.payment.attempts", "result", "expired"))
+                .isEqualTo(expiredBefore + 1);
+        assertThat(counterCount("shop.order.cancelled", "reason", "expired"))
+                .isEqualTo(expiredCancellationsBefore + 1);
         ShopOrder expired = orderRepository.findById(expiring.id()).orElseThrow();
         assertThat(expired.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(expired.getCancelReason().name()).isEqualTo("EXPIRED");
@@ -402,8 +399,30 @@ class OrderFlowIntegrationTest {
                 new PaymentRequest(PaymentOutcome.SUCCESS, "late-payment")))
                 .isInstanceOfSatisfying(ApiException.class,
                         ex -> assertThat(ex.code()).isEqualTo("ORDER_EXPIRED"));
-        assertThat(meterRegistry.get("shop.payment.attempts").tag("result", "expired").counter().count())
-                .isEqualTo(expiredBefore + 3);
+        assertThat(counterCount("shop.payment.attempts", "result", "expired"))
+                .isEqualTo(expiredBefore + 2);
+    }
+
+    @Test
+    void automaticExpiryRecordsCancellationWithoutClaimingAPaymentAttempt() {
+        Fixture fixture = fixture(5, 0);
+        Long buyer = buyer("automatic-expiry-buyer");
+        Long address = address(buyer, "自动关单买家");
+        List<CheckoutItemRequest> items = List.of(new CheckoutItemRequest(fixture.firstSku(), 2));
+        CheckoutPreviewResponse quote = preview(buyer, address, items);
+        OrderResponse order = create(buyer, address, "unpaid-expiry", items, quote);
+        jdbcTemplate.update("update shop_order set expires_at = ? where id = ?",
+                LocalDateTime.now(ZoneOffset.UTC).minusDays(1), order.id());
+
+        double paymentsBefore = counterCount("shop.payment.attempts", "result", "expired");
+        double cancellationsBefore = counterCount("shop.order.cancelled", "reason", "expired");
+
+        assertThat(expiryService.expireOne(order.id())).isTrue();
+
+        assertThat(counterCount("shop.payment.attempts", "result", "expired")).isEqualTo(paymentsBefore);
+        assertThat(counterCount("shop.order.cancelled", "reason", "expired"))
+                .isEqualTo(cancellationsBefore + 1);
+        assertStock(fixture.firstSku(), 5, 0);
     }
 
     @Test
@@ -609,6 +628,11 @@ class OrderFlowIntegrationTest {
         InventoryStock stock = stockRepository.findById(skuId).orElseThrow();
         assertThat(stock.getAvailable()).isEqualTo(available);
         assertThat(stock.getReserved()).isEqualTo(reserved);
+    }
+
+    private double counterCount(String name, String tag, String value) {
+        Counter counter = meterRegistry.find(name).tag(tag, value).counter();
+        return counter == null ? 0 : counter.count();
     }
 
     private record Fixture(Long firstSku, Long secondSku) {

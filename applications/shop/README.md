@@ -245,6 +245,10 @@ npm run build
 - `AccessLogIntegrationTest`：实际过滤器写入 MDC 的请求 ID、方法、路由模板、状态、耗时与错误码正确；查询串、Authorization 与 Cookie 值不会进入访问日志。
 - `ObservabilityEndpointIntegrationTest`：真实随机业务端口与管理端口同时启动；业务端口请求 `/actuator/prometheus` 为 404，管理端口抓取为 200；输出含 `0.05/0.1` SLO bucket、`/api/store/categories` 路由和快照新鲜度 Gauge，管理探针不进入业务 HTTP 指标。
 
+### 离线镜像交付脚本
+
+`AIOPS-SHOP-007-I` 的 S4 构建/导出、S2 校验/导入脚本和模拟运行时回归位于 [scripts/](scripts/)。脚本只处理前后端镜像归档与发布清单，不读取 `.env`、不搬运数据库或卷、不调用 Compose、不清理旧镜像、不修改集群。用法、清单字段、失败边界和现场回传项见 [scripts/README.md](scripts/README.md)。
+
 本轮 2026-12-22 本机实际结果：Maven `Tests run: 18, Failures: 0, Errors: 0, Skipped: 0`；前端生产构建沿用上一轮通过结果，本轮未改前端源码。本机没有 Docker 与 k6，因此未实际运行 10 分钟脚本，也未导入 Grafana 或修改集群 Prometheus/Alertmanager；由 `AIOPS-SHOP-007` 在 S2 接线后集中验收。
 
 ### 真实 MySQL 8.0.28 验收

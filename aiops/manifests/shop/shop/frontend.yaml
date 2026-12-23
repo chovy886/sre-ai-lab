@@ -19,14 +19,14 @@ spec:
       serviceAccountName: shop-workload
       automountServiceAccountToken: false
       nodeSelector:
-        kubernetes.io/hostname: s2-node-pending-007a
+        kubernetes.io/hostname: node2
       securityContext:
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: frontend
-          image: registry.invalid/sre-shop/frontend:pending-007a
-          imagePullPolicy: IfNotPresent
+          image: registry.invalid/sre-shop/frontend:pending-image
+          imagePullPolicy: Never
           ports:
             - name: http
               containerPort: 80
