@@ -151,14 +151,25 @@ if tar -tf "$archive" | grep -Fq '.env'; then
     echo "archive unexpectedly contains .env" >&2
     exit 1
 fi
-"$python_bin" - "$FAKE_DOCKER_STATE/state.json" <<'PY'
+manifest_backend_ref="$(manifest_value backend_ref "$manifest")"
+manifest_frontend_ref="$(manifest_value frontend_ref "$manifest")"
+manifest_backend_id="$(manifest_value backend_image_id "$manifest")"
+manifest_frontend_id="$(manifest_value frontend_image_id "$manifest")"
+"$python_bin" - "$FAKE_DOCKER_STATE/state.json" \
+    "$manifest_backend_ref" "$manifest_backend_id" \
+    "$manifest_frontend_ref" "$manifest_frontend_id" <<'PY'
 import json
 import sys
 
 state = json.load(open(sys.argv[1], encoding="utf-8"))
 assert state["build_order"] == ["backend", "frontend"], state["build_order"]
+for ref, manifest_id in ((sys.argv[2], sys.argv[3]), (sys.argv[4], sys.argv[5])):
+    image = state["images"][ref]
+    assert image["id"] != image["config_digest"], "fixture must model Docker 29 ID semantics"
+    assert manifest_id == image["config_digest"], (ref, manifest_id, image["config_digest"])
+    assert manifest_id != image["id"], (ref, manifest_id, image["id"])
 PY
-pass "build success, manifest, archive SHA-256, sequential builds, no .env"
+pass "build success, archive config digests not Docker runtime IDs, sequential builds, no .env"
 
 reuse_log="$logs/build-tag-reuse.log"
 run_expect 1 "$reuse_log" "build tag reuse" \

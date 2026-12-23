@@ -42,6 +42,7 @@ built_at_utc=<UTC 时间>
 
 - 从仓库检出执行，目标提交已存在于本地 remote-tracking ref。脚本不联网；远端引用陈旧时先执行 `git fetch`。
 - Docker daemon 可用，Docker 版本以 S4 现网盘点为准。
+- Python 3 可用，用于读取导出归档中的镜像配置和平台元数据。
 - 目标平台的架构与构建主机一致。当前 S2、S4 记录均为 `x86_64`，使用 `linux/amd64`。
 - 输出目录位于仓库外，且归档与清单文件尚不存在。
 - 同一标签的后端或前端镜像尚不存在。序号由操作者显式指定，脚本不自动递增或复用。
@@ -57,6 +58,8 @@ bash applications/shop/scripts/build-shop.sh \
 ```
 
 脚本通过 `git archive` 只导出指定提交中的 `applications/shop/backend` 与 `applications/shop/frontend`，随后串行构建后端、前端。它不读取工作区里的 `.env`、Compose 数据卷或其他未提交文件。主机上的当前工作区改动不会进入构建。
+
+Docker 构建后，脚本先核对两条引用的平台，再执行 `docker save`。清单中的 `backend_image_id` 与 `frontend_image_id` 从导出归档的两条 `Config` 内容计算 SHA-256 并核对，不从 `docker image inspect .Id` 直接复制。Docker 29 使用 containerd image store 时，`.Id` 可能是 manifest 或 index 的内容摘要，与配置摘要不同。若两者不同，脚本会在 stderr 打印提示，但清单始终记录归档内可复核的配置摘要。
 
 构建完成后，在一台可信的 S4 终端单独取得归档校验值，并保留清单：
 
@@ -87,6 +90,7 @@ manifest_path=/var/tmp/sre-shop-release/shop-<12-hex>-r1-linux-amd64.manifest
 - 构建或导出失败时脚本不生成成功清单，也不删除既有镜像或数据。
 - 若后端标签已创建而前端构建失败，已创建的后端标签会保留。下一次发布使用更大的新序号，禁止覆盖或复用。
 - 标签、输出文件、提交、平台或架构检查失败时不调用 `docker build`。
+- 2026-12-23 首次真实构建 `6d83fc0abec2-r1` 暴露了旧脚本直接把 Docker `.Id` 写入清单的问题。S2 在 `archive preflight` 阶段拒绝了配置摘要不一致的清单，未调用 `ctr images import`。修复后必须使用新序号重新构建，不能复用或手改 `r1`。
 
 ## 用户电脑：中转
 
@@ -163,6 +167,7 @@ bash applications/shop/scripts/tests/test-offline-images.sh
 - 提交不在 remote-tracking ref 时拒绝构建。
 - 旧式 Docker 归档和 OCI layout 均可完成导入后配置摘要核对。
 - 成功导入后记录并区分配置摘要与 containerd 内容摘要。
+- 模拟 Docker 29 的 `.Id` 与配置摘要不相等，确认构建清单采用归档配置摘要而非运行时 ID。
 - 校验值错误、平台不符、配置摘要误填内容摘要、归档缺失、空间不足、标签冲突。
 - `ctr images import` 失败时不输出成功结果。
 - 所有失败路径均检查没有越过导入边界；导入后的错误不冒充成功。

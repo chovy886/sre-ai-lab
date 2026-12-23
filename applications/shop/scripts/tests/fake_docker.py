@@ -121,8 +121,13 @@ def command_build(args, root):
         die(f"Dockerfile is missing in build context: {context}")
     config = image_config(tag, platform)
     config_digest = "sha256:" + hashlib.sha256(config).hexdigest()
+    # Docker 29 with containerd image store can report a manifest/index digest
+    # as .Id. Keep it distinct from the config blob digest to catch scripts
+    # that mistake one digest for the other.
+    runtime_id = "sha256:" + hashlib.sha256(b"fake-index:" + config).hexdigest()
     state["images"][tag] = {
-        "id": config_digest,
+        "id": runtime_id,
+        "config_digest": config_digest,
         "platform": platform,
         "config_b64": base64.b64encode(config).decode("ascii"),
     }
@@ -133,7 +138,7 @@ def command_build(args, root):
     else:
         state["build_order"].append(tag)
     save_state(root, state)
-    print(f"Successfully built {config_digest} tagged {tag}")
+    print(f"Successfully built {runtime_id} tagged {tag}")
 
 
 def command_save(args, root):

@@ -1,6 +1,6 @@
 # SRE AI Lab 当前交接
 
-当前从[商城离线交付](aiops/handoffs/shop-offline.md)接手。Agent1 已交付 007-I（`REVIEW`，见[脚本交接](aiops/handoffs/shop-007i.md)），脚本与本轮修改尚未提交、未推送；用户选定并推送版本后，Agent2 复用[四机盘点](aiops/handoffs/shop-s2.md)，确认平台、第三方镜像和隔离，按脚本交接指导首次构建、中转与导入。006-R 仍按[原复核](aiops/reviews/shop-s2-preflight.md)复验。未提交修改不会随 S4 拉取到达；实际构建须等待用户选定已推送版本。
+当前从[商城离线交付](aiops/handoffs/shop-offline.md)接手。`007-I` 为 `REVIEW`：首次真实 `6d83fc0abec2-r1` 构建在 S2 预检被正确阻止，未执行 containerd 导入；Agent1 已修复构建脚本从导出归档配置 blob 取镜像 ID，修复当前在工作区、尚未提交推送，见[脚本交接](aiops/handoffs/shop-007i.md)与[现场记录](aiops/handoffs/shop-s2.md)。用户提交并推送修复后，Agent2 复用四机盘点，用新序号 `r2` 重新构建、中转与导入。006-R 仍按[原复核](aiops/reviews/shop-s2-preflight.md)复验。
 
 从[全局进度](GLOBAL_STATUS.md)和[项目任务表](aiops/TASKS.md)找到用户本次目标。`AIOPS-010` 与 `AIOPS-011` 均由 Agent2 验收为 `DONE`；当前 Agent2 活动任务为 `AIOPS-SHOP-002`（S4 电商验收环境，`REVIEW`），用户确认已完成验收且应用能够正常启动。
 

@@ -87,6 +87,17 @@ target_arch="${platform#*/}"
 for tool in git docker tar sha256sum awk date mktemp; do
     command -v "$tool" >/dev/null 2>&1 || fail "required command is missing: $tool"
 done
+
+python_bin=""
+if command -v python3 >/dev/null 2>&1; then
+    python_bin="python3"
+elif command -v python >/dev/null 2>&1 &&
+    python -c 'import sys; raise SystemExit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
+    python_bin="python"
+else
+    fail "Python 3 is required to inspect exported image archive metadata"
+fi
+
 docker version >/dev/null 2>&1 || fail "Docker daemon is not available"
 
 full_commit="$(git -C "$repo_root" rev-parse --verify --quiet "${commit_arg}^{commit}")" ||
@@ -164,17 +175,15 @@ printf 'Building frontend %s for %s\n' "$frontend_ref" "$platform"
 docker build --platform "$platform" --tag "$frontend_ref" \
     "$workdir/applications/shop/frontend"
 
-backend_image_id="$(docker image inspect --format '{{.Id}}' "$backend_ref")"
-frontend_image_id="$(docker image inspect --format '{{.Id}}' "$frontend_ref")"
+backend_runtime_id="$(docker image inspect --format '{{.Id}}' "$backend_ref")"
+frontend_runtime_id="$(docker image inspect --format '{{.Id}}' "$frontend_ref")"
 backend_image_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$backend_ref")"
 frontend_image_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$frontend_ref")"
 
-[[ "$backend_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
-    fail "backend image ID is not a sha256 config digest: $backend_image_id"
-[[ "$frontend_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
-    fail "frontend image ID is not a sha256 config digest: $frontend_image_id"
-[[ "$backend_image_id" != "$frontend_image_id" ]] ||
-    fail "backend and frontend unexpectedly have the same image ID"
+[[ "$backend_runtime_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    fail "backend Docker image ID is not a sha256 digest: $backend_runtime_id"
+[[ "$frontend_runtime_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    fail "frontend Docker image ID is not a sha256 digest: $frontend_runtime_id"
 [[ "$backend_image_platform" == "$platform" ]] ||
     fail "backend image platform $backend_image_platform does not match $platform"
 [[ "$frontend_image_platform" == "$platform" ]] ||
@@ -191,6 +200,201 @@ if ! grep -Fqx 'manifest.json' <<<"$archive_members" &&
     ! grep -Fqx 'index.json' <<<"$archive_members"; then
     fail "exported archive has neither manifest.json nor an OCI index.json"
 fi
+
+PYTHON_ARCHIVE_IDENTITIES="$(cat <<'PY'
+import hashlib
+import json
+import re
+import sys
+import tarfile
+
+archive_path, expected_platform, backend_ref, frontend_ref = sys.argv[1:5]
+expected_refs = {backend_ref, frontend_ref}
+expected_os, expected_arch = expected_platform.split("/", 1)
+SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def die(message):
+    print(f"archive metadata: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def parse_json(data, label):
+    try:
+        return json.loads(data)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        die(f"cannot parse {label} as JSON: {exc}")
+
+
+def validate_config(config_bytes, ref):
+    digest = "sha256:" + hashlib.sha256(config_bytes).hexdigest()
+    config = parse_json(config_bytes, f"config for {ref}")
+    if not isinstance(config, dict):
+        die(f"config for {ref} is not a JSON object")
+    actual_platform = f"{config.get('os')}/{config.get('architecture')}"
+    if actual_platform != expected_platform:
+        die(f"platform mismatch for {ref}: {actual_platform} != {expected_platform}")
+    return digest
+
+
+try:
+    archive = tarfile.open(archive_path, "r:*")
+except (OSError, tarfile.TarError) as exc:
+    die(f"cannot open exported archive: {exc}")
+
+with archive:
+    def read_optional(name):
+        member = None
+        for candidate in (name, "./" + name):
+            try:
+                member = archive.getmember(candidate)
+                break
+            except KeyError:
+                continue
+        if member is None:
+            return None
+        if not member.isfile():
+            die(f"archive member is not a regular file: {name}")
+        extracted = archive.extractfile(member)
+        if extracted is None:
+            die(f"cannot read archive member: {name}")
+        return extracted.read()
+
+    def read_required(name):
+        data = read_optional(name)
+        if data is None:
+            die(f"archive member is missing: {name}")
+        return data
+
+    found = {}
+    legacy_manifest = read_optional("manifest.json")
+    if legacy_manifest is not None:
+        entries = parse_json(legacy_manifest, "manifest.json")
+        if not isinstance(entries, list) or not entries:
+            die("manifest.json is empty or not a list")
+        for entry in entries:
+            tags = entry.get("RepoTags") if isinstance(entry, dict) else None
+            config_path = entry.get("Config") if isinstance(entry, dict) else None
+            if (
+                not isinstance(tags, list)
+                or len(tags) != 1
+                or not isinstance(tags[0], str)
+                or not isinstance(config_path, str)
+            ):
+                die("manifest.json entry must have one tag and one config path")
+            ref = tags[0]
+            if ref not in expected_refs:
+                die(f"exported archive contains unexpected reference: {ref}")
+            if ref in found:
+                die(f"exported archive contains duplicate reference: {ref}")
+            found[ref] = validate_config(read_required(config_path), ref)
+    else:
+        index_bytes = read_optional("index.json")
+        layout_bytes = read_optional("oci-layout")
+        if index_bytes is None or layout_bytes is None:
+            die("exported archive is neither a Docker archive nor an OCI layout")
+        index = parse_json(index_bytes, "index.json")
+        descriptors = index.get("manifests") if isinstance(index, dict) else None
+        if not isinstance(descriptors, list) or not descriptors:
+            die("OCI index.json has no manifests")
+
+        def read_blob(digest):
+            if not isinstance(digest, str) or SHA256_RE.fullmatch(digest) is None:
+                die("OCI descriptor has an invalid digest")
+            data = read_required("blobs/sha256/" + digest.split(":", 1)[1])
+            actual = "sha256:" + hashlib.sha256(data).hexdigest()
+            if actual != digest:
+                die(f"OCI blob content does not match digest: {digest}")
+            return data
+
+        def descriptor_names(descriptor):
+            annotations = descriptor.get("annotations")
+            if not isinstance(annotations, dict):
+                return set()
+            names = set()
+            for key in ("io.containerd.image.name", "org.opencontainers.image.ref.name"):
+                value = annotations.get(key)
+                if isinstance(value, str) and value:
+                    names.add(value)
+            return names
+
+        def resolve_descriptor(descriptor):
+            current = descriptor
+            for _ in range(4):
+                document = parse_json(read_blob(current.get("digest")), "OCI descriptor content")
+                if not isinstance(document, dict):
+                    die("OCI descriptor content is not a JSON object")
+                if isinstance(document.get("manifests"), list):
+                    matches = []
+                    for child in document["manifests"]:
+                        child_platform = child.get("platform") if isinstance(child, dict) else None
+                        if isinstance(child_platform, dict) and (
+                            child_platform.get("os") == expected_os
+                            and child_platform.get("architecture") == expected_arch
+                        ):
+                            matches.append(child)
+                    if len(matches) != 1:
+                        die(f"OCI index has no unique {expected_platform} manifest")
+                    current = matches[0]
+                    continue
+                config_descriptor = document.get("config")
+                config_digest = (
+                    config_descriptor.get("digest")
+                    if isinstance(config_descriptor, dict)
+                    else None
+                )
+                if not isinstance(config_digest, str) or SHA256_RE.fullmatch(config_digest) is None:
+                    die("OCI image manifest has an invalid config digest")
+                return read_blob(config_digest)
+            die("OCI index nesting is deeper than supported")
+
+        for descriptor in descriptors:
+            if not isinstance(descriptor, dict):
+                die("OCI index contains a non-object descriptor")
+            matched_refs = descriptor_names(descriptor) & expected_refs
+            if not matched_refs:
+                continue
+            if len(matched_refs) != 1:
+                die("OCI descriptor is ambiguous for expected references")
+            ref = next(iter(matched_refs))
+            if ref in found:
+                die(f"exported archive contains duplicate reference: {ref}")
+            found[ref] = validate_config(resolve_descriptor(descriptor), ref)
+
+    if set(found) != expected_refs:
+        die("exported archive does not contain both expected image references")
+
+    if found[backend_ref] == found[frontend_ref]:
+        die("backend and frontend unexpectedly have the same config digest")
+
+    print(f"backend_config_digest={found[backend_ref]}")
+    print(f"frontend_config_digest={found[frontend_ref]}")
+PY
+)"
+
+archive_identities="$("$python_bin" -c "$PYTHON_ARCHIVE_IDENTITIES" \
+    "$archive_tmp" "$platform" "$backend_ref" "$frontend_ref")" ||
+    fail "cannot derive verified image config digests from exported archive"
+
+archive_identity_value() {
+    local key="$1"
+    printf '%s\n' "$archive_identities" |
+        awk -v key="$key" '
+            index($0, key "=") == 1 {
+                print substr($0, length(key) + 2)
+                exit
+            }
+        '
+}
+
+backend_image_id="$(archive_identity_value backend_config_digest)"
+frontend_image_id="$(archive_identity_value frontend_config_digest)"
+[[ "$backend_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    fail "backend archive config digest is invalid: $backend_image_id"
+[[ "$frontend_image_id" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+    fail "frontend archive config digest is invalid: $frontend_image_id"
+[[ "$backend_image_id" != "$frontend_image_id" ]] ||
+    fail "backend and frontend unexpectedly have the same config digest"
 
 archive_sha256="$(sha256sum -- "$archive_tmp" | awk '{print $1}')"
 [[ "$archive_sha256" =~ ^[0-9a-f]{64}$ ]] ||
@@ -232,3 +436,12 @@ frontend_image_id=$frontend_image_id
 archive_path=$archive_file
 manifest_path=$manifest_file
 EOF
+
+if [[ "$backend_runtime_id" != "$backend_image_id" ]]; then
+    printf 'NOTE: Docker reported backend image ID %s; release manifest records archive config digest %s\n' \
+        "$backend_runtime_id" "$backend_image_id" >&2
+fi
+if [[ "$frontend_runtime_id" != "$frontend_image_id" ]]; then
+    printf 'NOTE: Docker reported frontend image ID %s; release manifest records archive config digest %s\n' \
+        "$frontend_runtime_id" "$frontend_image_id" >&2
+fi

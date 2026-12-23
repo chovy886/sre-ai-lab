@@ -1,6 +1,6 @@
 # 007-I 商城离线镜像构建与导入脚本交接
 
-> 2026-12-23：Agent1 完成开发与本地模拟回归，状态转 `REVIEW`。脚本和说明在本轮工作区，未提交、未推送；S4/S2 现场执行必须在用户选定并推送包含本交付的提交后开始。真实 Docker、containerd 和 Kubernetes 未在本机运行。
+> 2026-12-23：Agent1 完成开发与本地模拟回归，状态为 `REVIEW`。首次真实构建 `6d83fc0abec2-r1` 在 S2 预检发现构建清单误用了 Docker 29 的 manifest/index 内容摘要，导入在调用 `ctr images import` 前被正确阻止。Agent1 已改为从导出归档的实际配置 blob 计算并核对 `*_image_id`，等待用户提交推送修订后由 Agent2 使用新序号重新构建和导入。当前修复在工作区，未提交、未推送；真实导入尚未通过。
 
 ## 任务与状态
 
@@ -8,14 +8,14 @@
 | --- | --- |
 | 任务 | `AIOPS-SHOP-007-I`，见[任务表](../TASKS.md) |
 | Owner | Agent1 |
-| 基线 | `main` 提交 `a8a5e5a` 加本轮未提交工作区；保留其他 Agent 修改 |
-| 状态 | `REVIEW`，脚本与本地模拟测试已交付；真实运行时、现场导入与耗时待 Agent2 按 007-A 验证 |
+| 基线 | `main` 提交 `6d83fc0abec2` 加本轮 Docker 29 配置摘要修复工作区；保留其他 Agent 修改 |
+| 状态 | `REVIEW`，r1 在真实 S2 预检被拒绝且未导入；修复脚本的模拟回归通过，待提交推送后由 Agent2 用新序号现场复验 |
 | 写集 | `applications/shop/scripts/`、`applications/shop/README.md`、本交接和对应台账行 |
 | 范围 | 只构建、导出、搬运前校验和向 containerd 导入镜像；不部署、不清理旧镜像或卷、不改集群 |
 
 ## 交付内容
 
-- [build-shop.sh](../../applications/shop/scripts/build-shop.sh)：在 S4 从用户指定的已推送提交通过 `git archive` 导出干净后端与前端目录，串行执行 Docker 构建。固定使用 `localhost/sre-shop/backend:<短提交>-r<序号>` 与 `localhost/sre-shop/frontend:<短提交>-r<序号>`，序号由操作者显式指定，任一标签已存在即停止。构建后核对两端镜像 ID、平台，再执行一次 `docker save`，生成一个归档和同版本 `shop-offline-release-v1` 清单。
+- [build-shop.sh](../../applications/shop/scripts/build-shop.sh)：在 S4 从用户指定的已推送提交通过 `git archive` 导出干净后端与前端目录，串行执行 Docker 构建。固定使用 `localhost/sre-shop/backend:<短提交>-r<序号>` 与 `localhost/sre-shop/frontend:<短提交>-r<序号>`，序号由操作者显式指定，任一标签已存在即停止。构建后执行一次 `docker save`，从导出的 `manifest.json` 或 OCI layout 读取两条镜像的 `Config` blob，计算 SHA-256 并核对平台，再把配置摘要写入 `shop-offline-release-v1` 清单。
 - [import-shop.sh](../../applications/shop/scripts/import-shop.sh)：在 S2 解析白名单清单，核对完整提交、短提交、序号、标签、两条引用、配置摘要、归档文件名、归档 SHA-256、目标平台、空间和标签冲突。只有全部通过才执行 `ctr -n k8s.io images import`。导入后从 containerd 重新读取两条引用，解析平台对应 image manifest 的配置摘要并与清单比较，分别输出镜像配置 ID 与 containerd 显示的内容 digest。
 - [scripts/README.md](../../applications/shop/scripts/README.md)：按 S4、用户电脑、S2 分组的命令、发布清单字段、脱敏摘要示例、失败保护和现场回传项。
 - [test-offline-images.sh](../../applications/shop/scripts/tests/test-offline-images.sh)：模拟运行时回归入口；`fake_docker.py` 与 `fake_ctr.py` 仅用于本地测试，不是现场工具。
@@ -43,10 +43,18 @@ built_at_utc
 三组摘要分别核对，不能互换：
 
 - `archive_sha256`：整个 tar 归档的 SHA-256。由 S4 可信终端单独抄录，经受控通道交给 S2，导入脚本同时与归档实际值和清单值比较。
-- `backend_image_id` / `frontend_image_id`：镜像配置内容摘要。构建端从 Docker 读取，导入前从归档配置内容计算，导入后从 containerd 内容存储的平台对应 manifest 解析配置摘要。
+- `backend_image_id` / `frontend_image_id`：镜像配置内容摘要。构建端从导出归档的配置 blob 计算，导入前从归档配置内容独立复核，导入后从 containerd 内容存储的平台对应 manifest 解析配置摘要并与清单比较。
 - `backend_content_digest` / `frontend_content_digest`：containerd `images ls` 显示的目标 digest，可能是 image manifest 或其 index 的摘要。导入脚本只记录和回传，不把它当作镜像配置 ID。
 
-归档支持旧式 Docker archive 的 `manifest.json` 和 OCI image layout 的 `index.json`。OCI index 按清单平台选出唯一 manifest，再核对配置 blob。若 S4 Docker 29 的实际导出格式、名称 annotation 或 containerd 显示格式与模拟不一致，现场停止并回传脱敏输出，由 Agent1 修订脚本，不手工绕过校验。
+归档支持旧式 Docker archive 的 `manifest.json` 和 OCI image layout 的 `index.json`。OCI index 按清单平台选出唯一 manifest，再核对配置 blob。Docker 29 使用 containerd image store 时，`docker image inspect .Id` 可能是 manifest/index 内容摘要，不能直接当作配置摘要写入清单；修复后的构建脚本只把 `.Id` 用作诊断提示，清单值始终来自导出归档配置 blob。
+
+## 2026-12-23 首次现场构建与预检结果
+
+- S4 从 `6d83fc0abec2422ed1fc199ca3a66acacebcb705` 真实构建 `6d83fc0abec2-r1`，归档 `shop-6d83fc0abec2-r1-linux-amd64.tar` 为 `181371392` 字节，S4 `sha256sum` 与清单 `archive_sha256` 均为 `c72125d2afe795106603288a201ebcd3ebf6de8f404279e6b6218f3589256c11`。归档同时包含 `manifest.json`、`index.json` 与 `oci-layout`。
+- 构建端旧脚本把 `docker image inspect .Id` 写入清单：后端 `sha256:b5e232423bf2ec10b757e0ad3d10ce8649db528f2b71baa586c22139b3961e43`，前端 `sha256:62ab536dac68d09b4431f59f5e477bc6987bc15f7d90b85eaaf62b213ccc6203`。
+- 归档 `manifest.json` 中两条引用的实际配置 blob 为后端 `abfb822f01c5d8b5dcbf14dd52b88c297a080b53980c978b519eea0dda18143a`、前端 `f0e7a26c33c91eff1281ab7edc01b89f1f606144e32dfe3b1f5dd2efa9dfac5c`。S2 导入脚本在 `archive preflight` 阶段先发现后端不一致并退出，未调用 `ctr images import`，`k8s.io` 中未产生 `r1` 引用。详见[现场记录](shop-s2.md)与 [AIOPS-ISSUE-014](../ISSUES.md)。
+- 修订：`build-shop.sh` 不再把 Docker `.Id` 当作配置 ID，改为在 `docker save` 后解析归档内的 `Config` blob，计算 SHA-256、核对两条预期引用与平台，并检验两个配置摘要不同；若 Docker `.Id` 与归档配置摘要不同，只在 stderr 提示。
+- `r1` 的归档、镜像、标签和清单保留供取证，不手工修改、不绕过导入校验，也不用于更新 007-K。修复后的下一次发布使用新序号 `r2`。
 
 ## 本地验证
 
@@ -63,7 +71,7 @@ bash applications/shop/scripts/tests/test-offline-images.sh
 | 回归组 | 结果 |
 | --- | --- |
 | 两个脚本 Bash 语法 | 通过 |
-| 成功构建、清单字段、归档 SHA-256、前后端串行、未打包 `.env` | 通过 |
+| 成功构建、清单字段、归档 SHA-256、前后端串行、未打包 `.env`、Docker `.Id` 不与配置摘要混用 | 通过 |
 | 标签复用与输出目录在仓库内时拒绝构建 | 通过 |
 | 提交不在 remote-tracking ref 时拒绝构建 | 通过 |
 | 旧式 Docker archive 导入成功，配置摘要与内容 digest 分开记录 | 通过 |
@@ -76,22 +84,22 @@ bash applications/shop/scripts/tests/test-offline-images.sh
 | `ctr images import` 失败不输出成功结果 | 通过 |
 | OCI layout 构建与导入成功 | 通过 |
 
-这些结果证明脚本分支、JSON/tar 解析、清单校验和失败边界在合成输入下按预期工作。它们不证明真实 Docker `29.10.2` 能成功构建、Docker 导出样式完全一致、S2 containerd 能解包、专用账号权限足够、实际磁盘增量与耗时符合预算，也不证明镜像可被 Kubernetes 运行。
+模拟 Docker 现在刻意让 `.Id` 与配置 blob 摘要不同，确认构建清单采用归档配置摘要而非运行时 ID。13 组回归证明本次修订、脚本分支、JSON/tar 解析、清单校验和失败边界在合成输入下按预期工作。它们不证明修复后的真实构建或 S2 containerd 导入已成功，仍需 Agent2 使用新的 `r2` 产物验证。
 
 ## Agent2 现场步骤
 
-前置：用户提交并推送本工作流后，S4 `git fetch` 并检出该提交；将同一版本脚本和说明送到 S2 受控执行位置。以下命令中的占位值由现场实际值替换，不在仓库记录敏感输出。
+前置：用户提交并推送本轮修复后，S4 `git fetch` 并取得包含修复的脚本；将同一版本修复后的导入脚本送到 S2 受控执行位置。以下命令复用已推送的应用提交 `6d83fc0abec2422ed1fc199ca3a66acacebcb705`，使用新序号 `2`，不触碰 `r1` 产物。
 
 ### S4 构建
 
 ```bash
 git fetch origin
 bash applications/shop/scripts/build-shop.sh \
-  --commit <已推送的完整提交> \
-  --sequence 1 \
+  --commit 6d83fc0abec2422ed1fc199ca3a66acacebcb705 \
+  --sequence 2 \
   --platform linux/amd64 \
   --output-dir /var/tmp/sre-shop-release
-sha256sum /var/tmp/sre-shop-release/shop-<短提交>-r1-linux-amd64.tar
+sha256sum /var/tmp/sre-shop-release/shop-6d83fc0abec2-r2-linux-amd64.tar
 ```
 
 检查：构建按后端、前端顺序完成；两条引用未被复用；归档与清单存在；`platform` 与节点一致；记录构建前后 Docker 数据占用和主机可用内存。失败时保留现有运行负载、卷和旧镜像，不回传凭证。
@@ -104,8 +112,8 @@ sha256sum /var/tmp/sre-shop-release/shop-<短提交>-r1-linux-amd64.tar
 
 ```bash
 sudo bash import-shop.sh \
-  --archive /path/to/shop-<短提交>-r1-linux-amd64.tar \
-  --manifest /path/to/shop-<短提交>-r1-linux-amd64.manifest \
+  --archive /path/to/shop-6d83fc0abec2-r2-linux-amd64.tar \
+  --manifest /path/to/shop-6d83fc0abec2-r2-linux-amd64.manifest \
   --checksum <S4 可信终端取得的归档 SHA-256> \
   --containerd-root /var/lib/containerd
 ```
@@ -122,8 +130,8 @@ sudo bash import-shop.sh \
 
 ## 未完成与下一步
 
-1. 用户提交并推送当前工作区；未推送时 S4 无法从仓库取得脚本、行为修订或文档，不能用未提交文件声称正式构建基线。
-2. Agent2 按 007-A 在真实 S4 与 S2 执行，并登记脱敏证据。真实运行时未通过前，007-I 保持 `REVIEW`，不能标 `DONE`。
+1. 用户提交并推送当前修复；未推送时 S4 无法从仓库取得修复后的脚本。不得修改或复用 `r1` 作为成功发布。
+2. Agent2 按 007-A 使用新序号 `2` 在真实 S4 重新构建并在 S2 导入，登记脱敏证据。导入成功并取得两条 `content_digest` 前，007-I 保持 `REVIEW`，`AIOPS-ISSUE-014` 保持打开。
 3. 收到真实的完整引用、配置摘要与内容摘要后，Agent1 更新 007-K 前后端镜像引用、标签和 `SHOP_APP_VERSION`，重新渲染清单与 schema 检查。
 4. MySQL、`mysqld-exporter` 与 Blackbox 来源和固定 digest 独立处理。Harbor 仍归后续 CI/CD，正式域名与独立备份继续暂缓。
 
