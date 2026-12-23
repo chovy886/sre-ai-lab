@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mysql-exporter
-          image: registry.invalid/prom/mysqld-exporter:v0.17.1-pending-image
+          image: prom/mysqld-exporter:v0.17.1@sha256:1b32a902c96430246833f7afa387e687c28df9255720d45f053740e8fb946874
           imagePullPolicy: IfNotPresent
           args:
             - --mysqld.address=mysql.shop.svc.cluster.local:3306

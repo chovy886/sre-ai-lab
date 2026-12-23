@@ -24,7 +24,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       initContainers:
         - name: prepare-data-directory
-          image: registry.invalid/mysql:8.4.4-pending-image
+          image: mysql:8.4.4@sha256:23818b7d7de427096ab1427b2e3d9d5e14a5b933f9a4431a482d6414bc879091
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -42,7 +42,7 @@ spec:
               mountPath: /var/lib/mysql
       containers:
         - name: mysql
-          image: registry.invalid/mysql:8.4.4-pending-image
+          image: mysql:8.4.4@sha256:23818b7d7de427096ab1427b2e3d9d5e14a5b933f9a4431a482d6414bc879091
           imagePullPolicy: IfNotPresent
           args:
             - --character-set-server=utf8mb4

@@ -1,6 +1,6 @@
 # S2 商城部署清单（007-K 候选）
 
-本目录是 `AIOPS-SHOP-007-K` 的可审查草稿。Agent2 的 007-A 已确认 S2 为 `node2`，首轮 MySQL 静态卷预算为 `10Gi`、路径为 `/var/lib/sre-shop/mysql`，清单已按这些参数校准。后端与前端已固定为 S2 实际导入并核验的 `r2` 本地引用；MySQL、MySQL Exporter 与 Blackbox 仍使用有意不可路由的 `registry.invalid` 引用，可信来源、固定 digest 和有效网络隔离尚未齐备，因此当前不能直接应用到集群。
+本目录是 `AIOPS-SHOP-007-K` 的部署清单候选。Agent2 的 007-A 已确认 S2 为 `node2`，首轮 MySQL 静态卷预算为 `10Gi`、路径为 `/var/lib/sre-shop/mysql`，清单已按这些参数校准。后端与前端已固定为 S2 实际导入并核验的 `r2` 本地引用；MySQL、MySQL Exporter 与 Blackbox 已按 Agent2 核对的 Docker Hub 官方多架构索引摘要固定为“标签 + 摘要”引用。清单尚未在 S2 部署，镜像实际拉取、平台匹配、探针、数据初始化及 NetworkPolicy 正反实测仍由 007-B～G 在目标集群验证。
 
 Harbor 留给后续 CI/CD 项目。首个应用镜像采用 [007-I 离线交付方案](../../handoffs/shop-offline.md)的本地导入路径，后端和前端明确设置 `imagePullPolicy: Never`，完整引用和 `SHOP_APP_VERSION` 已与现场 `r2` 导入结果同步。正式域名、外部入口控制器的域名/TLS 验证和独立备份目的地均暂缓，不作为本轮部署前置条件，也不能据此宣称生产就绪或已有可恢复备份。
 
@@ -26,12 +26,18 @@ Harbor 留给后续 CI/CD 项目。首个应用镜像采用 [007-I 离线交付�
 | local PV `10Gi`、`/var/lib/sre-shop/mysql` | 007-A 确认 node2 根盘约 55 GiB 可用，同意首轮 10Gi 预算 | `Retain`、RWO、`shop-local`；PV 只记账且不执行目录配额。目录尚需由 Agent2 在 007-B 受控准备并验证权限与恢复 |
 | 四个商城资源的 requests/limits | 007-A 调度预算与后续 007-E 峰值验证 | 后端 200m/1、384Mi/768Mi；MySQL 200m/1、512Mi/768Mi；前端 20m/200m、32Mi/128Mi；Exporter 20m/100m、32Mi/64Mi。四项 requests 合计 440m/960Mi，加 node2 既有申请后为 690m/1144Mi |
 | 后端与前端本地镜像引用 | 007-I 的 S2 `r2` 真实导入证据，见[007-I 交接](../../handoffs/shop-007i.md) | 清单固定 `localhost/sre-shop/{backend,frontend}:0d2b0aab2063-r2`、`imagePullPolicy: Never`；后端 `SHOP_APP_VERSION` 为同一标签。部署前仍须在 S2 只读核对引用、配置摘要和内容 digest，缺失或不符时不得改写拉取策略 |
-| MySQL、Exporter 与 Blackbox 镜像 | 仍需分别确认可信来源与固定 digest | 当前 `registry.invalid` 引用不可拉取，不用前后端的离线 `Never` 策略偷换；上游可拉取性、平台和 digest 由 007-A/B/D 验证，Harbor 不属于 AIOps 本轮范围 |
+| MySQL、Exporter 与 Blackbox 镜像 | Agent2 2026-12-23 从 Docker Hub 官方标签 API 核对的官方多架构索引摘要，见[现场记录](../../handoffs/shop-s2.md) | 固定为官方“标签 + 完整 sha256 摘要”，设 `imagePullPolicy: IfNotPresent`；不套用前后端的离线 `Never` 策略。摘要锁定内容，但尚未在 S2/S3 实拉或运行，007-B/D 仍需验证镜像拉取、平台匹配、配置和运行兼容性；Harbor 不属于 AIOps 本轮范围 |
 | MySQL `8.4.4` 候选 | Compose 候选与 Exporter 配置核对 | 当前自动化只证明 H2 行为，既有实库证据为此前 MySQL 8.0.28；目标机兼容性与恢复仍需 007-B 实测 |
 | `0d2b0aab2063-r2` 版本、`shop-staging` 环境 | 007-I 发布标签和当前实验环境 | `SHOP_APP_VERSION` 与镜像标签一致；Cookie 的 `secure=true` 保留，正式 HTTPS 入口延期验证 |
 | 正式域名、外部入口控制器与独立备份 | 用户决定暂缓 | 清单不创建 Ingress、证书、DNS 或备份 CronJob。当前 frontend NetworkPolicy 只允许 `monitoring` 执行集群内只读探测；将来批准外部入口时再增加选定控制器的来源规则 |
 
 Backend、Frontend、MySQL 与 Exporter 均固定在 S2 node2 是首轮单副本方案。若 007-E 发现内存峰值或根盘增长超出预算，先调整预算或方案并评审，不能直接改成多副本或跨节点数据库。独立备份目的地、RPO/RTO 与 007-B 新卷恢复继续暂缓，[backup-restore.md](backup-restore.md) 仅保留边界和恢复检查，不能表述为已具备备份能力。
+
+第三方镜像固定引用（均为 Docker Hub 官方多架构索引，含 `linux/amd64`；同一引用同时用于 initContainer 与主容器时保持一致）：
+
+- MySQL（initContainer 与主容器）：`mysql:8.4.4@sha256:23818b7d7de427096ab1427b2e3d9d5e14a5b933f9a4431a482d6414bc879091`
+- MySQL Exporter：`prom/mysqld-exporter:v0.17.1@sha256:1b32a902c96430246833f7afa387e687c28df9255720d45f053740e8fb946874`
+- Blackbox Exporter：`prom/blackbox-exporter:v0.26.0@sha256:92e05d5fe0df01d3980518dc42f07b778a8997048b57392ebc7f7391ebd7bb06`
 
 ## 密钥引用
 
@@ -53,7 +59,7 @@ Backend、Frontend、MySQL 与 Exporter 均固定在 S2 node2 是首轮单副本
 2. 后端启动/存活探针只访问管理端口 `9091/actuator/health/liveness`，就绪探针访问 `9091/actuator/health/readiness`。存活只反映进程状态，就绪显式包含 `readinessState,db`。数据库断开时 Kubernetes 应只摘除后端业务流量。
 3. 业务 Service `backend:8080` 只路由到就绪实例。独立 `backend-management:9091` 设置 `publishNotReadyAddresses=true`，Prometheus 抓取它而非业务 Service。单副本先用静态目标；扩容前改为逐 Pod 发现并重新验证标签和告警。
 4. Nginx 业务入口对 `/actuator`、`/livez`、`/readyz` 返回 404，且只代理 `/api/` 到后端业务端口。业务只读探测经 `frontend` Service 访问指定已发布商品，并匹配 JSON 中的 slug，不能把 Nginx 的 200 HTML 当成 API 健康。
-5. NetworkPolicy 候选只允许 DNS、Nginx→后端、后端→MySQL、Exporter→MySQL 和 `monitoring` 抓取前端、后端管理/Exporter 端口。Flannel 默认不执行 NetworkPolicy 时这些对象不会产生隔离效果；`007-A/007-C/007-D` 必须确认是否存在执行组件，并分别验证业务正常、管理路径拒绝、Exporter 隔离和摘流后仍可采集。
+5. 六个 NetworkPolicy 只允许 DNS、Nginx→后端、后端→MySQL、Exporter→MySQL 和 `monitoring` 抓取前端、后端管理/Exporter 端口。Agent2 已在三节点启用 containerd NRI 并部署 `kube-network-policies:v1.1.3`，三个执行器 Pod 均完成初始同步；截至 2026-12-23 现场快照仍有 0 条 NetworkPolicy。`services-network.yaml` 中的六条规则仍是待应用候选，由 007-C/D 在商城部署后应用并分别验证业务正常、管理路径拒绝、Exporter 隔离和摘流后仍可采集；此前不得宣称隔离已验收。
 
 正式外部 Ingress、DNS、证书与 HTTPS 由用户暂缓，未由本目录创建。前端 Service 当前只供集群内业务探测；将来增加外部入口时，先评审控制器来源和 TLS，再扩展 NetworkPolicy。需要临时排障时由 Agent2 提供受控步骤，不能把管理端口写入业务入口。
 

@@ -1,8 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-# DRAFT: render and review only. The S2 node and local storage parameters are
-# confirmed; custom and exporter image references remain non-routable until
-# their traceable delivery path is recorded in README.md.
+# Render and review only. The S2 node, local storage parameters, imported r2
+# application images and official third-party image digests are fixed.
+# Deployment and live network policy verification remain in 007-B through G.
 resources:
   - shop
   - monitoring
