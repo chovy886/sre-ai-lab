@@ -131,3 +131,153 @@ Agent2 从 Docker Hub 官方标签 API 只读核对三个标签，以下均为�
 - 拟议执行器固定版本从官方 `main/install.yaml` 查得 `registry.k8s.io/networking/kube-network-policies:v1.1.3`，registry 标签摘要为 `sha256:d9350ce205a63ba85c67795191304cef0318d084422ca44da49c4655eeba300d`。建议评审通过后使用摘要引用。官方 Dockerfile 为 distroless 静态二进制，安装清单请求每节点 `100m` CPU、`50Mi` 内存，无 limits，使用 hostNetwork、privileged、NET_ADMIN、NFQUEUE 和 NRI。以上为外部资料与只读检查，不代表安装或策略执行已验收。
 - 放行范围拟分两步。先只安装执行器，保持商城策略未应用，确认三节点 Running、原业务和监控正常。再应用隔离规则，分别验证允许的 Prometheus 到后端 `9091`、后端到 MySQL `3306` 成功，未授权 Pod 到管理端口与数据库端口被拒绝，原有 DNS、监控抓取和跨节点 Pod 网络保持。任一步出现持续连接失败、节点异常或拒绝规则不能回退时停止，撤销新策略和组件，确认基础网络恢复。正式执行前另存当前正在生效的 Prometheus Deployment、Service、ConfigMap 和网络组件清单。删除 DaemonSet 是否清理全部 nftables 规则尚须作为实施前验证项，不能只以 Pod 消失判定回滚成功。
 - 用户随后明确批准按五步推进，并说明回滚快照和变更步骤尚未执行。后续从回滚快照与 Prometheus 参数核对开始，未将批准视为安装成功；每阶段须保留修改前后参数、运行状态、原抓取与连接验证。官方源码确认默认 `fail-open=true` 时退出会保留带绕过标志的 NFQUEUE 规则，避免代理不在时黑洞流量；因此计划内回滚先用该路径恢复通行，再单独处理内核规则，不能只凭 Pod 删除判定完成。
+
+### 2026-12-23 步骤一现场结果：回滚快照已保存，Prometheus 参数已核对
+
+用户在 S1 以 root 手动执行只读查询并回传脱敏输出，Agent 未 SSH、未远程执行。**本轮只保存材料，没有修改任何集群对象、没有重启 Prometheus**；生命周期参数关闭与执行器安装均未执行。脱敏原始输出未入库。
+
+- 快照目录 `/root/aiops/shop-007a-before-isolation-20261223-203233`，最新路径记在 `/root/aiops/shop-007a-before-isolation.latest`；目录在仓库外，不提交 Git。包含 `deploy-prometheus.yaml`（3943 字节）、`svc-prometheus.yaml`（872 字节）、`cm-prometheus-config.yaml`（2287 字节）、`nodes.yaml`（15432 字节）、`daemonsets-all.yaml`（12965 字节）、`networkpolicies-all.yaml`（68 字节）、`pods-all-wide.txt`、`deploy-args.json`、`pod-args.json`、`proc1-cmdline.txt`、`targets-before.json`、`up-before.json`，均为非空文件。旧备份 `/root/aiops/prometheus-config.before-010.yml` 及其他 `before-ksm-*` 保留未动。
+- Prometheus Deployment `monitoring/prometheus`：副本 `1`，`Available` 与 `Progressing` 条件均为 `True`，`observedGeneration=2`，`strategy.type=Recreate`，`nodeSelector` 为 `node3`，`serviceAccountName=prometheus`，镜像 `quay.io/prometheus/prometheus:v2.55.1`，挂载卷 `config`（ConfigMap `prometheus-config`）与 `data`（hostPath `/var/lib/prometheus`），readiness 为 `/-/ready:9090`，requests `200m/256Mi`、limits `500m/768Mi`。
+- 生效参数：Deployment 期望参数、运行中 Pod `prometheus-5fc7bb8b58-vh965` 的 `spec.containers[0].args` 与容器内 `/proc/1/cmdline` 三处一致，均为 `--config.file=/etc/prometheus/prometheus.yml`、`--storage.tsdb.path=/prometheus`、`--storage.tsdb.retention.time=15d`、`--web.enable-lifecycle`；未见 `--web.enable-admin-api`。容器内命令末尾的 `--web.enable-lifecycle` 即为下一步要移除的唯一参数。
+- `prometheus-config` 仍有 5 个 `job_name`：`prometheus`、`node-exporter`、`kube-state-metrics`、`kubelet`、`kubelet-cadvisor`；kubelet/cAdvisor 任务经 HTTPS `10250` 用集群 CA 校验，未设置 `insecure_skip_verify`。
+- 抓取基线：`up` 值为 `1` 的序列 **11** 条；`targets` 中 `"health":"up"` **11** 个（每个目标在 `TARGET` 与 `DISCOVERED` 两个数组各出现一次，故按 `"job"` 全文计数为 2 倍，对应目标数为 `prometheus` 1、`node-exporter` 3、`kube-state-metrics` 1、`kubelet` 3、`kubelet-cadvisor` 3）。回传内容未逐项列出目标 `lastError`，留待变更后复验时一并核对为空。
+- `networkpolicies-all.yaml` 为 68 字节、`networkpolicies-all.stderr` 为空，说明集群未返回任何 NetworkPolicy（仅有 `kubectl get` 的空列表提示）；DaemonSet 清单未见 `kube-network-policies`，执行器尚未安装。回传未逐项列出 DaemonSet 名称、节点 `Ready` 与 Pod `ready/restartCount/node` 字段，台账不补录这些值。
+
+结论：回滚基准与修改前参数已具备，可进入下一步——仅移除 `--web.enable-lifecycle`，重建单副本 Pod，验证生命周期写请求被拒绝且 11 个目标与原抓取恢复正常。隔离规则与执行器安装仍在本步之后。
+
+### 2026-12-23 步骤二现场结果：Prometheus 生命周期写接口已关闭并通过负向验证
+
+用户在 S1 以 root 手动执行；Agent 未 SSH、未远程执行。脱敏原始输出未入库。
+
+- 变更：对 `monitoring/prometheus` 执行 JSON patch，只删除 `containers[0].args` 索引 `3` 的 `--web.enable-lifecycle`，未改镜像、探针、挂载或 ConfigMap。`rollout status` 成功（旧 Pod `prometheus-5fc7bb8b58-vh965` 按 `Recreate` 被替换）。
+- 变更后：Deployment 期望参数 `["--config.file=/etc/prometheus/prometheus.yml","--storage.tsdb.path=/prometheus","--storage.tsdb.retention.time=15d"]`；容器内 `/proc/1/cmdline` 为 `/bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=15d`。两处一致，均不含 `--web.enable-lifecycle`。
+- 新 Pod `prometheus-67b8bbdb4-b76hw`：`Running`、`ready=true`、`restartCount=0`、位于 `node3`；Deployment `1/1`、`UP-TO-DATE 1`、`AVAILABLE 1`。
+- 负向验证：`/-/healthy` 与 `/-/ready` 均为 `HTTP 200`；`POST /-/reload` 与 `POST /-/quit` 均为 **`HTTP 403`**（已停用路由的拒绝方式，非预期中的 `404`，属于通过）；请求前后 Pod uid 均为 `aaa0488c-20e0-4585-9ac0-3088d53a5cea`、`restartCount` 均为 `0`，说明请求被拒绝、进程未被关闭、Pod 未重建。
+- 回归：`"health":"up"` **11**；`"lastError":""` **11**；`up=1` 序列 **11**；`prometheus-config` 的 `resourceVersion` 仍为 `1798906`，抓取配置未变。证据存于快照目录的 `targets-after-lifecycle.json` 与 `up-after-lifecycle.json`。
+
+结论：[AIOPS-ISSUE-011](../ISSUES.md) 所需的功能验证通过（写接口被拒、原抓取正常），可按已解决关闭。回滚方式为向 args 追加原参数并重新 rollout，本轮未触发。
+
+### 2026-12-23 步骤三现场结果：执行器已安装但 **未通过**，NRI socket 未创建
+
+用户在 S1 以 root 手动写入清单并 `kubectl apply`；Agent 未 SSH、未远程执行。脱敏原始输出未入库。
+
+已创建四个对象（`kube-system`）：
+
+- `ClusterRole/kube-network-policies`：仅 `pods`、`namespaces`、`networkpolicies` 的 `list/watch`；`ClusterRoleBinding` 绑定 `kube-system/kube-network-policies`；`ServiceAccount/kube-system/kube-network-policies`。
+- `DaemonSet/kube-system/kube-network-policies`：`DESIRED 3 / CURRENT 3 / READY 3 / UP-TO-DATE 3 / AVAILABLE 3`；3 个 Pod 全部 `Running`、`ready=true`、`restartCount=0`，分别位于 node1/node3/node2；三节点 `imageID` 均为 `registry.k8s.io/networking/kube-network-policies@sha256:d9350ce205a63ba85c67795191304cef0318d084422ca44da49c4655eeba300d`，与清单固定摘要一致。
+- 清单字段核对：`hostNetwork: true`、`tolerations: [{operator: Exists, effect: NoSchedule}]`、`args` 为 `/bin/netpol --hostname-override=$(MY_NODE_NAME) --v=2 --nfqueue-id=98`、`resources.requests` 为 `100m/50Mi`（无 limits）、`securityContext.privileged=true` 且 `capabilities.add=[NET_ADMIN]`、`volumeMounts` 挂载 `/var/run/nri` 与 `/var/run/netns`（HostToContainer）、`nodeSelector kubernetes.io/os=linux`、Pod 模板已注入 `MY_NODE_NAME`。
+- 日志（node1 Pod `kube-network-policies-476qx`，`--tail=80`）显示启动参数：`disable-nri=false`、`fail-open=true`、`hostname-override=node1`、`nfqueue-id=98`、`strict-mode=true`、`netfilter-bug-1766-fix=true`、`metrics-bind-address=:9080`、`log-verdicts=deny`；随后 `Policy engine is ready.`、`Syncing nftables rules` 完成，但反复出现
+  `nri plugin exited, retrying N times in 5 seconds: failed to connect to NRI service: dial unix /var/run/nri/nri.sock: connect: no such file or directory`，从 `retrying 9` 递减到 `retrying 0` 后变成 `restart to reconnnect` 循环；并有一条 `read nfqueue stats: open /proc/net/netfilter/nfnetlink_queue: no such file or directory`。
+- 节点侧：`ls -l /var/run/nri` 在 node1 输出为空，**`nri.sock` 不存在**（node2/node3 尚未回传该检查，但三台 Pod 日志报同一错误）。
+- 回归正常：三节点 `Ready=True`；`"health":"up"` 11、`"lastError":""` 11、`up=1` 序列 11；`kubectl get netpol -A` 仍为 `No resources found`；`monitoring` 各 Pod 均 `Running/0 重启`。
+
+**判定：步骤三未通过。** 执行器容器在跑，但 NRI 插件没有连接到 containerd，管理端口/数据库的 NetworkPolicy 拦截在生产流量路径上不可信，不能进入隔离规则应用。
+
+**定位依据（外部源码只读核对）**：containerd `v1.7.29` 的 NRI 配置 `DefaultConfig()` 中 `Disable: true`（NRI 默认关闭）；`pkg/nri/nri.go` 的 `New()` 在 `cfg.Disable` 为真时直接返回并记 `NRI interface is disabled by configuration.`、`Start()` 不做任何事；只有 `disable = false` 才会走到 `startListener()`，由 containerd 自己执行 `os.MkdirAll(filepath.Dir(socketPath), 0700)` 并用 `net.ListenUnix` 创建 `/var/run/nri/nri.sock`。若 `disable_connections = true`，`startListener()` 会记录 `connection from external plugins disabled` 并直接返回，同样不创建 socket。因此 socket 缺失指向：**三台 containerd 实际生效配置中 NRI 仍处于关闭状态，或 `disable_connections` 为真，或 containerd 自该配置生效后从未重启**；仅凭之前“配置文件里有 `disable_connections = false`”的只读片段不足以证明 NRI 已启用，需按步骤四的只读检查重新核对。
+
+结论：先只读定位 NRI 为何没启动（见下一步），修复后重新验收执行器与正反路径，通过后才应用商城隔离规则。在未修复前若需完全回退，按前一轮给出的删除顺序撤销 DaemonSet、ClusterRoleBinding、ClusterRole、ServiceAccount，并检查内核 NFQUEUE 98 残留。
+
+### 2026-12-23 步骤四只读定位：三台 containerd 的 NRI 均为 `disable = true`
+
+用户在 node1、node2、node3 分别以 root 执行只读检查并回传，Agent 未 SSH、未远程执行。脱敏原始输出未入库。
+
+| 检查项 | node1 | node2 | node3 |
+| --- | --- | --- | --- |
+| `/var/run/nri/nri.sock` | `No such file or directory` | 同左 | 同左 |
+| `[plugins."io.containerd.nri.v1.nri"].disable` | **`true`** | **`true`** | **`true`** |
+| `disable_connections` | `false` | `false` | `false` |
+| `socket_path` | `/var/run/nri/nri.sock` | 同左 | 同左 |
+| `ExecMainStartTimestamp` | 2026-12-04 15:46:59 CST | 2026-12-04 15:44:45 CST | 2026-12-04 15:47:08 CST |
+| `/etc/containerd/config.toml` mtime | 2026-12-04 15:46 | 2026-12-04 15:47 | 2026-12-04 15:47 |
+| `ActiveState` / containerd PID | `active` / 237748 | `active` / 232180 | `active` / 226546 |
+| `journalctl -u containerd` NRI 行 | 近 300 行无 NRI 日志 | 启动时记录 `NRI interface is disabled by configuration.` | 近 300 行无 NRI 日志 |
+
+判定：三台配置文件明确写着 `disable = true`，与 containerd `v1.7.29` 源码“`Disable: true` 时 NRI 不初始化、不创建 socket”的行为一致；`disable = false`、`disable_connections = false` 两项一旦改好并在每台重启 containerd，socket 才会被创建。此前只读记录“配置已包含 NRI 段、`disable_connections = false`”只看到一半，未核对 `disable` 的真实取值，是本次误判的原因；台账据实修正。
+
+下一步：三台逐台备份 `config.toml`、把 NRI 段的 `disable` 由 `true` 改为 `false`、重启 containerd，确认 `nri.sock` 出现且执行器日志不再重试；三台全部通过后才进入隔离规则步骤。本轮定位为只读，未改任何节点配置。
+
+### 2026-12-23 步骤五现场结果：node2 已启用 NRI 并创建 socket，待补验收其余项
+
+用户在 node2 以 root 手动执行，Agent 未 SSH、未远程执行。脱敏原始输出未入库。
+
+- 备份：`/root/aiops/containerd-config.before-nri.node2.toml` 已保存（8455 字节，`Dec 4 15:47`，与改前原文件一致）。
+- 改动：用 Python 正则只在 `[plugins."io.containerd.nri.v1.nri"]` 段内把第一处 `disable = true` 替换为 `disable = false`，输出 `PATCHED_OK`；`containerd config dump >/dev/null` 返回 `CONFIG_OK`；改后该段为 `disable = false`、`disable_connections = false`、其余参数未动。
+- 重启：`systemctl restart containerd` 后 `systemctl is-active containerd` 输出 `active`。
+- socket：`ls -l /var/run/nri/nri.sock` 输出 `srwxr-xr-x 1 root root 0 Dec 23 21:31 /var/run/nri/nri.sock`，由 containerd 创建。
+- journal（`node2 containerd[645809]`，12-23 21:31:52）：`loading plugin "io.containerd.nri.v1.nri"` → `created NRI interface` → `using experimental NRI integration - disable nri plugin to prevent this` → `Registered namespace "k8s.io" with NRI` → `Synchronizing NRI (plugin) with current runtime state`；改后不再出现 `NRI interface is disabled by configuration.`（行内其余 `skip plugin`、旧 PID `232180` 的 12-04 记录属于重启前历史）。
+- 执行器 Pod：`kubectl -n kube-system get pod -o wide | grep kube-network-policies` 显示 3 个 Pod 均 `1/1 Running`、`RESTARTS 0`：`kube-network-policies-476qx`（node1）、`kube-network-policies-qzbbw`（node3）、`kube-network-policies-trpt5`（node2），AGE 约 17m（未重建）。
+
+**尚待回传**：S1 侧 `kubectl -n kube-system logs -l app=kube-network-policies --tail=30 --prefix` 的输出在回传中被截断（只见 `[pod/kube-network-policies-476qx/kube-network-policies] I1223 13:1…` 开头），因此 node2 的 `trpt5` 是否已停止报 `dial unix /var/run/nri/nri.sock: no such file or directory` 尚未确认；node2 的 `kubectl get nodes`、节点上 Pod 回归、11 个抓取目标与 `up` 序列复验也未包含在本轮回传中，台账不补录这些结果。node1、node3 的 `disable` 仍为 `true`，尚未变更。
+
+判定：node2 的 root cause 修复已生效（NRI 已创建并注册 k8s.io 命名空间、socket 存在、containerd 正常），但按通过标准需补齐“node2 对应 Pod 日志不再重试”与节点/监控回归后才能对该台判定通过，再继续 node3、node1。
+
+### 2026-12-23 步骤五补验：node2 执行器已耗尽重试，需重建该 Pod 才能重连
+
+用户在 S1 以 root 执行只读日志查询并回传；Agent 未 SSH、未远程执行。脱敏原始输出未入库。
+
+- 对 `kube-network-policies-trpt5`（node2）执行 `kubectl -n kube-system logs "$POD2" --tail=25` 及 `--tail=15`，最后一条日志为 `I1223 13:15:52Z`（CST 21:15:52）的 `nri plugin exited, restart to reconnnect: failed to connect to NRI service: dial unix /var/run/nri/nri.sock: connect: no such file or directory`；此前从 `retrying 9` 递减至 `0`、再打印该行。**21:31:52 containerd 重启、socket 创建之后，该 Pod 没有任何新日志**（无 `Synchronized state`、无重试、无报错）。
+- 源码依据（只读，`v1.1.3`）：`pkg/podinfo/nri/resolver.go` 的重试 goroutine 设 `initialMaxRetries = 10`、每 5 秒一次，循环结束仅打印 `nri plugin exited, restart to reconnnect: %v` 即返回，**不会自动再试**；`pkg/cmd/cmd.go` 的进程主体是 `networkPolicyController.Run(ctx)` 与 dataplane，NRI resolver 只是辅助的 IP 解析 goroutine，退出不会让主进程退出。因此 Pod 仍 `Running`、`RESTARTS 0`，但执行器实际已放弃连接 NRI。
+- 修正此前“Pod 会自行重连、无需重建”的判断：`retrying ...` 只在 10 次内成立，耗尽后必须**重建该节点的 kube-network-policies Pod**（滚动重启 DaemonSet，或删除该 Pod 由 DaemonSet 重建）来重新发起连接。
+
+判定：node2 的 containerd NRI 已修好，但 node2 的执行器 Pod 仍是旧实例、未连上 NRI；isolated 验收仍未通过，不能进入隔离规则步骤。
+
+### 2026-12-23 步骤五重建验证：node2 执行器连上 NRI，**node2 通过**
+
+用户在 S1 以 root 手动执行，Agent 未 SSH、未远程执行。脱敏原始输出未入库。
+
+- 删除旧 Pod `kube-network-policies-trpt5` 触发 DaemonSet 重建；`kubectl -n kube-system rollout status ds/kube-network-policies --timeout=120s` 输出 `daemon set "kube-network-policies" successfully rolled out`。
+- 新 Pod：`kube-network-policies-mtmlg`，`1/1 Running`、`RESTARTS 0`、`NODE node2`、`IP 10.0.0.3`（hostNetwork，AGE 30s）。
+- 执行器日志（末尾 100 行筛 `Synchronized state|retrying|restart to reconnnect|Created plugin`）：`Created plugin 10-kube-network-policies-podip-resolver (netpol, handles RunPodSandbox,StopPodSandbox,RemovePodSandbox)`；`I1223 13:43:43.053312 1 resolver.go:125] Synchronized state with the runtime (6 pods, 5 containers)...`。**无 `retrying`、无 `restart to reconnnect`**，说明新 Pod 已连上 containerd NRI 并拿到当前 Pod/容器列表。
+- 节点与工作负载回归：`kubectl get nodes` → node1/node2/node3 均 `Ready=True`。`kubectl get pods -A -o wide --field-selector spec.nodeName=node2` → `kube-flannel-ds-xspx9`、`coredns-6b5f954497-689kg`、`kube-network-policies-mtmlg`、`kube-proxy-knzlf`、`node-exporter-ph2k5` 全部 `1/1 Running`、`RESTARTS 0`。
+- 抓取回归：`"health":"up"` **11**、`"lastError":""` **11**、`up=1` 序列 **11**。
+
+判定：**node2 通过**（NRI 已启用、socket 存在、新执行器 Pod 连上并完成 `Synchronized state`、节点与 Pod 回归正常、11 目标全 `up`）。node3、node1 的 `disable` 仍为 `true`、执行器仍为旧 Pod（未重连），尚未变更；隔离规则尚未应用。
+
+下一步：对 node3、node1 逐台重复“备份 → 改 `disable = false` → 重启 containerd → 确认 socket 与 `created NRI interface` → 重建该节点执行器 Pod → 等 `Synchronized state` → 节点与 11 目标回归”；前一台通过再动下一台。三台全过后整体确认，再进入商城 NetworkPolicy 步骤。
+
+### 2026-12-23 步骤六现场结果：node3、node1 启用 NRI 并重建执行器，**三台全部通过**
+
+用户在 node3、node1 本机及 S1 以 root 手动执行，Agent 未 SSH、未远程执行。脱敏原始输出未入库。
+
+**node3**：
+
+- 备份 `/root/aiops/containerd-config.before-nri.node3.toml`（8455 字节，`Dec 4 15:47`）；改 `disable = false` → `PATCHED_OK`、`CONFIG_OK`、`systemctl is-active containerd` 为 `active`；`/var/run/nri/nri.sock` 为 `srwxr-xr-x`（21:46）；journal `node3 containerd[657516]` 21:46:13 有 `created NRI interface`、`Registered namespace "k8s.io" with NRI`。
+- 旧执行器 Pod `kube-network-policies-qzbbw` 删除后重建为 `kube-network-policies-qxfrz`：`1/1 Running`、`RESTARTS 0`、`NODE node3`、`IP 10.0.0.4`；日志 `Created plugin 10-kube-network-policies-podip-resolver` 与 `Synchronized state with the runtime (9 pods, 8 containers)...`，`retrying_count=0`。
+- 回归：node3 上 8 个 Pod（flannel、coredns、kube-network-policies、kube-proxy、grafana、kube-state-metrics、node-exporter、prometheus）全部 `1/1 Running`、`RESTARTS 0`；3 节点 `Ready=True`；`health=up` 11、`lastError` 全空、`up=1` 序列 11。
+
+**node1（控制面）**：
+
+- 备份 `/root/aiops/containerd-config.before-nri.node1.toml`（8482 字节，`Dec 4 15:46`）；改 `disable = false` → `PATCHED_OK`、`CONFIG_OK`、`systemctl is-active containerd` 为 `active`；`/var/run/nri/nri.sock` 为 `srwxr-xr-x`（21:47）；journal `node1 containerd[1157511]` 21:47:41 有 `created NRI interface`、`Registered namespace "k8s.io" with NRI`。
+- 旧执行器 Pod `kube-network-policies-476qx` 删除后重建为 `kube-network-policies-zkrbx`：`1/1 Running`、`RESTARTS 0`、`NODE node1`、`IP 10.0.4.8`；日志 `Created plugin 10-kube-network-policies-podip-resolver` 与 `Synchronized state with the runtime (9 pods, 8 containers)...`，`retrying_count=0`。
+- 回归：node1 上 8 个 Pod（flannel、etcd-node1、kube-apiserver-node1、kube-controller-manager-node1、kube-network-policies、kube-proxy、kube-scheduler-node1、node-exporter）全部 `1/1 Running`、`RESTARTS 0`；3 节点 `Ready=True`；`health=up` 11、`lastError` 全空、`up=1` 序列 11。
+
+**整体确认（S1）**：
+
+| Pod | PHASE | READY | RESTARTS | NODE | `Synchronized state` 计数 | `retrying` 计数 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kube-network-policies-mtmlg` | Running | true | 0 | node2 | 1 | 0 |
+| `kube-network-policies-qxfrz` | Running | true | 0 | node3 | 1 | 0 |
+| `kube-network-policies-zkrbx` | Running | true | 0 | node1 | 1 | 0 |
+
+`kubectl get netpol -A` → `No resources found`（零 NetworkPolicy，默认放行）；3 节点 `Ready=True`。
+
+判定：**执行器安装与 NRI 接入验收通过**。三台 NRI 已启用、三台执行器均连上并完成初始同步、原有工作负载与 11 个抓取目标无回归、仍为 0 条 NetworkPolicy。`AIOPS-ISSUE-015` 的执行器与 NRI 部分已解除，剩余“应用商城隔离规则并做允许/拒绝正反实测”仍 `TODO`。
+
+下一步：等待 Agent1 按 `007-K` 摘要更新 MySQL/Exporter/Blackbox 镜像引用（当前候选仍含占位引用与 `shop` 命名空间尚未部署）；与商城部署（`007-B/C/D`）配合后再应用 `services-network.yaml` 中的 6 条 NetworkPolicy 并做正反路径实测。
+
+### 2026-12-23 007-K 定稿后开始 007-B：实验 MySQL 初始化与持久化
+
+Agent1 已将 `007-K` 定稿并转 `REVIEW`：MySQL（initContainer 与主容器）、MySQL Exporter、Blackbox Exporter 三处镜像固定为官方“标签 + 完整 sha256 摘要”（`IfNotPresent`），前后端仍为已导入的 `r2` 本地引用（`Never`）。`007-K` 的遗留现场项归 007-B～G。Agent2 于 2026-12-23 登记 `007-B` 为 `IN_PROGRESS`。
+
+**007-B 范围**（不改 007-K 清单文件，只在集群按清单逐步下发；凭证不写入仓库）：
+
+> 执行状态：本节为现场操作计划；截至 2026-12-23 提交推送时尚未在 S1–S3 执行任何 007-B 步骤（`shop` 命名空间、目录、Secret、MySQL Pod 均未创建）。计划在另一台电脑按本机仓库继续，开工前先 `git pull` 对齐。
+
+1. 在 node2 准备 `/var/lib/sre-shop/mysql`（1000 权限、属主交给 initContainer；保留 `shop` 命名空间之外的同级目录 `/var/lib/sre-shop`）。
+2. 在 S1 创建 `shop` 命名空间所需的三条 Secret：`shop-db-credentials`（`MYSQL_DATABASE=shop`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`）、`shop-admin-credentials`（`username`、`password`，至少 8 字符）、`shop-mysql-exporter`（`username`、`password`）。真实值只在 S1 的受控输入中产生，不落仓库。
+3. 首次只应用 `namespace.yaml`、`storage.yaml`、`mysql.yaml`（以及独立 `mysql-exporter.yaml` 与 exporter 账号），先确认 mysql 镜像实际拉取（`docker.io/library/mysql:8.4.4@sha256:23818b7d…879091` → S2 的 containerd 镜像映射）、initContainer 与 MySQL 启动、PVC/PV `Bound`。
+4. 用一次性受控样例（不迁 S4 数据）写入一张 `shop_b` 临时样例表并记录行，`kubectl -n shop delete pod mysql-0`（或 `rollout restart statefulset mysql`）后确认数据仍在卷中、Flyway 版本未变。
+5. 创建 exporter 最小权限账号（`PROCESS, REPLICATION CLIENT, SELECT ON *.*` 或更小范围，参考 v0.17.1 README），确认 exporter 可用；再模拟 exporter 故障（缩到 0 副本或停 Pod）时对 MySQL 执行 `INSERT`/`SELECT` 仍成功，`kubectl -n shop get svc,endpoints mysql` 仍指向 MySQL Pod；恢复 exporter 后其 `/metrics` 返回 `mysql_up`。
+6. 回传：MySQL Pod 状态/所在节点/实际镜像摘要、PVC/PV `Bound`、`mysql` 样例重启前后行、Exporter 故障期间 MySQL 读写结果与恢复后的 `mysql_up`、MySQL `SELECT VERSION()`（应 8.4.4）、`flyway_schema_history` 版本数（若后端尚未启动则注明）。
+
+不在 007-B 内：6 条 NetworkPolicy（007-C/D）、后端/前端 Deployment（007-C）、Prometheus 抓取接线（007-D）、独立备份/新卷恢复（007-R 暂缓）。
