@@ -258,14 +258,14 @@ public class OrderApplicationService {
                 .orElseThrow(OrderApplicationService::orderNotFound);
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         if (order.getStatus() == OrderStatus.CANCELLED && order.getCancelReason() == CancelReason.EXPIRED) {
-            metrics.paymentAttempted("expired");
+            metrics.paymentRejectedAsExpired();
             throw ApiException.conflict("ORDER_EXPIRED", "订单已超过支付期限");
         }
         if (order.getStatus() != OrderStatus.PENDING_PAYMENT) {
             throw ApiException.conflict("ORDER_NOT_PAYABLE", "该订单当前状态不能发起支付");
         }
         if (!now.isBefore(order.getExpiresAt())) {
-            metrics.paymentAttempted("expired");
+            metrics.paymentRejectedAsExpired();
             throw ApiException.conflict("ORDER_EXPIRED", "订单已超过支付期限，请等待库存自动释放后重新下单");
         }
 

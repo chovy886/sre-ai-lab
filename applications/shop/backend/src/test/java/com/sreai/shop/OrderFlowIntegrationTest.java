@@ -25,7 +25,9 @@ import com.sreai.shop.order.domain.ShopOrder;
 import com.sreai.shop.order.repository.InventoryReservationRepository;
 import com.sreai.shop.order.repository.ShopOrderRepository;
 import com.sreai.shop.order.service.OrderApplicationService;
+import com.sreai.shop.order.service.OrderExpiryService;
 import com.sreai.shop.order.service.OrderExpiryTransactionService;
+import com.sreai.shop.order.service.InventoryReconciliationService;
 import com.sreai.shop.order.service.ShopBusinessMetrics;
 import com.sreai.shop.order.web.OrderDtos.CheckoutItemRequest;
 import com.sreai.shop.order.web.OrderDtos.CheckoutPreviewRequest;
@@ -125,6 +127,12 @@ class OrderFlowIntegrationTest {
 
     @Autowired
     private OrderExpiryTransactionService expiryService;
+
+    @Autowired
+    private OrderExpiryService expiryScanner;
+
+    @Autowired
+    private InventoryReconciliationService inventoryReconciliation;
 
     @Autowired
     private ShopOrderRepository orderRepository;
@@ -362,10 +370,28 @@ class OrderFlowIntegrationTest {
         assertStock(fixture.firstSku(), 3, 2);
         jdbcTemplate.update("update shop_order set expires_at = ? where id = ?",
                 LocalDateTime.now(ZoneOffset.UTC).minusDays(1), expiring.id());
+        double expiredBefore = meterRegistry.get("shop.payment.attempts")
+                .tag("result", "expired").counter().count();
+        double successBefore = meterRegistry.get("shop.payment.attempts")
+                .tag("result", "success").counter().count();
+        double failedBefore = meterRegistry.get("shop.payment.attempts")
+                .tag("result", "failed").counter().count();
+        assertThatThrownBy(() -> orderService.pay(buyer, expiring.id(), "expired-before-scan",
+                new PaymentRequest(PaymentOutcome.SUCCESS, "late-payment")))
+                .isInstanceOfSatisfying(ApiException.class,
+                        ex -> assertThat(ex.code()).isEqualTo("ORDER_EXPIRED"));
+        assertThat(meterRegistry.get("shop.payment.attempts")
+                .tag("result", "expired").counter().count()).isEqualTo(expiredBefore + 1);
+        assertStock(fixture.firstSku(), 3, 2);
+        assertThat(meterRegistry.get("shop.payment.attempts").tag("result", "success").counter().count())
+                .isEqualTo(successBefore);
+        assertThat(meterRegistry.get("shop.payment.attempts").tag("result", "failed").counter().count())
+                .isEqualTo(failedBefore);
+
         assertThat(expiryService.expireOne(expiring.id())).isTrue();
         assertStock(fixture.firstSku(), 5, 0);
         assertThat(meterRegistry.get("shop.payment.attempts").tag("result", "expired").counter().count())
-                .isGreaterThanOrEqualTo(1);
+                .isEqualTo(expiredBefore + 2);
         ShopOrder expired = orderRepository.findById(expiring.id()).orElseThrow();
         assertThat(expired.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(expired.getCancelReason().name()).isEqualTo("EXPIRED");
@@ -376,6 +402,51 @@ class OrderFlowIntegrationTest {
                 new PaymentRequest(PaymentOutcome.SUCCESS, "late-payment")))
                 .isInstanceOfSatisfying(ApiException.class,
                         ex -> assertThat(ex.code()).isEqualTo("ORDER_EXPIRED"));
+        assertThat(meterRegistry.get("shop.payment.attempts").tag("result", "expired").counter().count())
+                .isEqualTo(expiredBefore + 3);
+    }
+
+    @Test
+    void expiryScanAndReconciliationPublishOnlyCompleteDatabaseResults() {
+        Fixture fixture = fixture(5, 0);
+        Long buyer = buyer("observability-buyer");
+        Long address = address(buyer, "观测买家");
+        List<CheckoutItemRequest> items = List.of(new CheckoutItemRequest(fixture.firstSku(), 2));
+        CheckoutPreviewResponse quote = preview(buyer, address, items);
+        OrderResponse order = create(buyer, address, "observability-order", items, quote);
+        assertStock(fixture.firstSku(), 3, 2);
+
+        inventoryReconciliation.reconcile();
+        assertThat(meterRegistry.get("shop.inventory.reconciliation.mismatched.skus").gauge().value()).isZero();
+        assertThat(meterRegistry.get("shop.inventory.reconciliation.difference.units").gauge().value()).isZero();
+        double reconciledAt = meterRegistry
+                .get("shop.inventory.reconciliation.last.success.timestamp").gauge().value();
+        assertThat(reconciledAt).isPositive();
+
+        jdbcTemplate.update("update inventory_stock set reserved = reserved + 1 where sku_id = ?",
+                fixture.firstSku());
+        inventoryReconciliation.reconcile();
+        assertThat(meterRegistry.get("shop.inventory.reconciliation.mismatched.skus").gauge().value())
+                .isEqualTo(1);
+        assertThat(meterRegistry.get("shop.inventory.reconciliation.difference.units").gauge().value())
+                .isEqualTo(1);
+
+        jdbcTemplate.update("update inventory_stock set reserved = reserved - 1 where sku_id = ?",
+                fixture.firstSku());
+        inventoryReconciliation.reconcile();
+        assertThat(meterRegistry.get("shop.inventory.reconciliation.mismatched.skus").gauge().value()).isZero();
+        assertThat(meterRegistry.get("shop.inventory.reconciliation.difference.units").gauge().value()).isZero();
+        assertThat(meterRegistry.get("shop.inventory.reconciliation.failures").counter().count()).isZero();
+
+        jdbcTemplate.update("update shop_order set expires_at = ? where id = ?",
+                LocalDateTime.now(ZoneOffset.UTC).minusDays(1), order.id());
+        expiryScanner.scan();
+        assertThat(meterRegistry.get("shop.order.expiry.overdue.pending").gauge().value()).isZero();
+        assertThat(meterRegistry.get("shop.order.expiry.last.success.timestamp").gauge().value()).isPositive();
+        assertThat(meterRegistry.get("shop.order.expiry.failures").counter().count()).isZero();
+        assertStock(fixture.firstSku(), 5, 0);
+        assertThat(orderRepository.findById(order.id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
     }
 
     @Test

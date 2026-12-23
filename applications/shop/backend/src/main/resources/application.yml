@@ -41,6 +41,12 @@ management:
     health:
       probes:
         enabled: true
+        add-additional-paths: false
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
       show-details: never
   metrics:
     tags:
@@ -53,7 +59,7 @@ info:
   app:
     name: SRE 商城
     version: ${SHOP_APP_VERSION:0.1.0}
-    stage: shop-006-observability
+    stage: shop-006-r-observability
 
 shop:
   admin:

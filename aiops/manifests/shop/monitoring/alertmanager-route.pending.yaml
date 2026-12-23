@@ -1,0 +1,13 @@
+# PLACEHOLDER ONLY: 007-F must choose the receiver and notification secret.
+# Standalone review placeholder. Do not replace the live Alertmanager config
+# with it. Merge only the shop child route and preserve the live root receiver.
+# It intentionally sends matching alerts to a receiver with no integration.
+route:
+  receiver: pending-007f
+  routes:
+    - receiver: pending-007f
+      matchers:
+        - service="sre-shop"
+      continue: true
+receivers:
+  - name: pending-007f

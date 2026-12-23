@@ -9,6 +9,8 @@
 | AIOps | [AIOPS-SHOP-004](aiops/handoffs/commerce-core-agent1.md) 订单、库存预留与模拟支付 | Agent1 | DONE |
 | AIOps | [AIOPS-SHOP-005](aiops/TASKS.md) 履约、全额退款与审计 | Agent1 | DONE |
 | AIOps | [AIOPS-SHOP-006](aiops/TASKS.md) 应用观测、模拟流量与面板 | Agent1 | REVIEW |
+| AIOps | [AIOPS-SHOP-006-R](aiops/handoffs/shop-006r-007k.md) 应用观测整改 | Agent1 | REVIEW |
+| AIOps | [AIOPS-SHOP-007-K](aiops/handoffs/shop-006r-007k.md) S2 部署清单与采集配置 | Agent1 | BLOCKED |
 | AIOps | [AIOPS-SHOP-001](aiops/TASKS.md) Java 电商商品模块首轮贯通 | Agent1 | REVIEW |
 | AIOps | [AIOPS-SHOP-002](aiops/TASKS.md) S4 Docker Compose 验收环境 | Agent2 | REVIEW |
 | CI/CD | [CICD-001](cicd/TASKS.md) 最小发布链路评审 | Agent3 | TODO |
@@ -37,3 +39,5 @@
 - 同步：2026-12-05 另一台电脑已提交并推送进展（`8cd15c1`）。2026-12-06 本机经用户授权 `git fetch`、`git pull --ff-only` 对齐，并推送 `90455bf`、`2142ec4`。2026-12-07 推送 `6140908`、`fad766b`、`eb663c5`、`86124aa`；期间 SSH 22 与 `ssh.github.com:443` 多次被连接重置（间歇性链路问题），重试后成功。2026-12-08 推送 `e1c2f91`（AIOPS-007 结案）、`05ef14a`（AIOPS-008 登记）、`7272d2f`（AIOPS-009 登记与两阶段计划）。2026-12-10 按用户验收更新 AIOPS-008 与 AIOPS-009 为 `DONE`，启动 AIOPS-010。2026-12-13 完成 kube-state-metrics 阶段 3 验收。2026-12-14 完成阶段 4 验收与阶段 5 只读复核。2026-12-15 完成三台 kubelet 服务端证书改造、TLS 验证与 kubelet-config 模板同步。2026-12-17 完成阶段 5B 和阶段 6：Prometheus 专用 ServiceAccount、最小 RBAC、kubelet/cAdvisor 抓取、11 目标与 Grafana 面板回归验收，`AIOPS-010` 结案。2026-12-18 同步 `5644e32`：`AIOPS-011` 结案记录、`AIOPS-SHOP-001` 商品模块交付并转 `REVIEW`、`AIOPS-SHOP-002` S4 验收方案登记为 `IN_PROGRESS`；当前尚无 S4 实际执行证据。
 - 同步：2026-12-21 用户确认 `AIOPS-SHOP-002` 已完成 S4 Compose 验收且应用可正常启动，任务转为 `REVIEW`并待核对入口关闭与部署保留策略；`AIOPS-SHOP-003` 完成本地前后端、自动化与 MySQL 8.0.28 验证后转为 `REVIEW`。003～004 已随 `fda5fde` 提交推送，运营后台快捷导航与商品分页已随 `db5b689` 提交推送；`AIOPS-SHOP-005` 已随 `3d791f1` 提交推送。用户确认 S4 集中验收通过，003～005 转为 `DONE`；少量非阻塞 bug 待补充后另立修复项。下一步为 `AIOPS-SHOP-006`。
 - 同步：2026-12-22 `AIOPS-SHOP-006` 本地开发完成并在短时 k6 冒烟后转 `REVIEW`，已提交推送 `cd44691`；下一阶段 `AIOPS-SHOP-007` 依赖 10 分钟基线、实际部署入口和 S2 资源/备份目的地确认。
+- `AIOPS-SHOP-006-R` / Agent1 / `REVIEW`：2026-12-22 交付应用观测整改。过期支付明确拒绝即时计数，成功/失败仍提交后计数；业务状态以不可变快照原子发布；显式 liveness 只看进程、readiness 含数据库；新增过期扫描与库存对账指标，k6 核对支付结果、订单状态与 ID、金额。验证为最终后端 27 项 0 失败并打包成功、前端构建通过、Node 契约 7 项与 k6 inspect 通过；H2 断连时 readiness 503/liveness 200 并恢复，实际 9091 Prometheus 样本返回 200。真实 MySQL 8.4 与 S2 现场验证仍待 007，详见[交接](aiops/handoffs/shop-006r-007k.md)。
+- `AIOPS-SHOP-007-K` / Agent1 / `BLOCKED`：2026-12-22 交付 `aiops/manifests/shop/` 候选清单，含持久化、工作负载、探针、NetworkPolicy、三抓取 job、15 条告警、规则测试与备份恢复边界。21 个资源严格 schema、Prometheus 配置与规则行为、Alertmanager 和 Blackbox 语法检查通过。节点、镜像 digest、容量与入口仍为显式哨兵，定稿依赖 Agent2 的 007-A，现场执行依赖 007-B～G，候选不可直接应用，详见[交接](aiops/handoffs/shop-006r-007k.md)。

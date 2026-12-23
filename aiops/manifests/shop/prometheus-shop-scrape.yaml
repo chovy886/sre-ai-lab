@@ -8,8 +8,43 @@
   metrics_path: /actuator/prometheus
   static_configs:
     - targets:
-        - backend.shop.svc.cluster.local:9091
+        - backend-management.shop.svc.cluster.local:9091
       labels:
         service: sre-shop
         component: backend
         namespace: shop
+
+- job_name: mysql-exporter
+  scrape_interval: 30s
+  scrape_timeout: 5s
+  metrics_path: /metrics
+  static_configs:
+    - targets:
+        - mysql-exporter.shop.svc.cluster.local:9104
+      labels:
+        service: sre-shop
+        component: mysql
+        namespace: shop
+
+# This target goes through the cluster business entry (Nginx -> backend -> DB).
+# 007-D must also verify the selected external HTTPS entry separately.
+- job_name: shop-business-probe
+  scrape_interval: 30s
+  scrape_timeout: 10s
+  metrics_path: /probe
+  params:
+    module: [shop_http_2xx]
+  static_configs:
+    - targets:
+        - http://frontend.shop.svc.cluster.local/api/store/products/nebula-studio-headphones
+      labels:
+        service: sre-shop
+        component: business-entry
+        namespace: shop
+  relabel_configs:
+    - source_labels: [__address__]
+      target_label: __param_target
+    - source_labels: [__param_target]
+      target_label: instance
+    - target_label: __address__
+      replacement: blackbox-exporter.monitoring.svc.cluster.local:9115

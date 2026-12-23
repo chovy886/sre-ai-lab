@@ -1,5 +1,8 @@
 # AIOps 智能运维平台 项目状态
 
+- `AIOPS-SHOP-006-R` / Agent1 / `REVIEW`。2026-12-22 完成应用观测整改，后端 27 项 0 失败、前端构建、Node 契约 7 项和 k6 inspect 通过，并完成 H2 断连及管理端点实测。过期拒绝即时计数、不可变快照、liveness/readiness 分离、完整扫描时间与积压、分批库存对账和支付结果/订单/金额断言已交付。真实 MySQL 8.4、10 分钟基线与 Kubernetes 现场证据仍待 007，详见[交付交接](handoffs/shop-006r-007k.md)。
+- `AIOPS-SHOP-007-K` / Agent1 / `BLOCKED`。2026-12-22 完成 S2 部署、抓取、告警和备份恢复候选，21 个资源经严格 schema 校验，15 条规则及六组行为测试、Prometheus/Alertmanager/Blackbox 配置检查通过。环境参数等待 Agent2 的 007-A，实际部署、恢复与通知闭环依赖 007-B～G，详见[交接](handoffs/shop-006r-007k.md)。
+
 - `AIOPS-SHOP-ARCH-001` / Agent3 / `REVIEW`。已交付[交易与可观测性架构](../docs/COMMERCE_ARCHITECTURE.md)，覆盖模块化单体、买家与运营、库存/订单/支付/履约/退款、监控埋点和 S2 部署。设计自查完成，后续按交付进行代码评审与运行验证。003～005 已交付并经用户确认 S4 集中验收通过，任务转为 `DONE`；用户反馈仍有少量非阻塞 bug，具体现象待补充后另立修复项。006 已完成本地交付并转 `REVIEW`，007～008 保持 `TODO`，见[开发交接](handoffs/commerce-core-agent1.md)。
 
 - 2026-12-22，`AIOPS-SHOP-006` / Agent1 / `REVIEW`：开发基线 `3d791f1`，工作分支 `main`，已随提交 `cd44691` 提交并推送，工作区干净。写集为 `applications/shop/`、`aiops/manifests/shop/`、任务/项目/全局状态及开发交接。已交付独立管理端口 `9091`、业务 Nginx `/actuator` 404、HTTP SLO histogram、ECS JSON 访问日志、业务快照新鲜度 Gauge、k6 浏览/完整购买脚本、三页 Grafana 候选（10/12/12 面板）、Prometheus 抓取片段与六条告警候选。验证：后端 18 项 0 失败，前端生产构建通过；k6 `v2.4.0` inspect 与 H2 短时冒烟通过，购买 4 笔/36 请求/0 失败、库存 `100→96`、模拟流量下单与支付 Counter 各 4。`simulation_flow_failed` 与 `http_req_failed` 均为 k6 客户端指标，不是 Java 后端指标，不会出现在 `/actuator/prometheus`。尚未执行 10 分钟基线、Compose/S4 管理端口实测和 Grafana/Prometheus/Alertmanager 实查；S2 部署与接线由 007 实施，详见[开发交接](handoffs/commerce-core-agent1.md)。

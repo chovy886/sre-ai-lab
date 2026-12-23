@@ -1,0 +1,147 @@
+rule_files:
+  - prometheus-shop-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - name: inventory mismatch fires only after persistence and clears after a clean reconciliation
+    interval: 1m
+    input_series:
+      - series: 'shop_inventory_reconciliation_mismatched_skus{job="shop-backend"}'
+        values: '0 1 1 1 0 0'
+      - series: 'shop_inventory_reconciliation_difference_units{job="shop-backend"}'
+        values: '0 2 2 2 0 0'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: ShopInventoryReconciliationMismatch
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ShopInventoryReconciliationMismatch
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: sre-shop
+              component: inventory
+            exp_annotations:
+              summary: "库存预留与有效预留明细不一致"
+              description: "最近一次完整对账发现至少一个 SKU 的 reserved 与 RESERVED 预留合计不同。"
+              owner: "Agent2 运维值班；Agent1 排查交易一致性"
+              impact: "可售与占用判断可能失真；监控只暴露聚合差异，不能自动修复业务账。"
+              locate: "使用受控只读数据库查询定位 SKU 和库存流水，先核对并发交易与近期发布。"
+              recovery: "完整对账的错配 SKU 数和差异单位数均恢复为 0。"
+      - eval_time: 5m
+        alertname: ShopInventoryReconciliationMismatch
+        exp_alerts: []
+
+  - name: a failed business result fires and successful probes clear it
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="shop-business-probe"}'
+        values: '1 1 0 0 0 1 1'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ShopBusinessProbeFailed
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: ShopBusinessProbeFailed
+        exp_alerts:
+          - exp_labels:
+              job: shop-business-probe
+              severity: critical
+              service: sre-shop
+              component: entry
+            exp_annotations:
+              summary: "商城买家入口业务探测失败"
+              description: "独立业务探测连续 2 分钟失败，问题可能发生在 DNS、入口、Nginx 或后端。"
+              owner: "Agent2 运维值班；探测目标由 Agent1 与 Agent2 在部署时确定"
+              impact: "买家可能无法打开商城、浏览商品或访问 API。"
+              locate: "查看 probe_success、入口 Ingress/Service、Nginx 日志和后端 http_server_requests_seconds_count。"
+              recovery: "业务探测连续 2 分钟成功，公网或受控入口可完成只读商品请求。"
+      - eval_time: 6m
+        alertname: ShopBusinessProbeFailed
+        exp_alerts: []
+
+  - name: missing expected business series fires without pretending no data is healthy
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ShopBusinessSeriesMissing
+        exp_alerts:
+          - exp_labels:
+              job: shop-backend
+              severity: warning
+              service: sre-shop
+              component: application
+            exp_annotations:
+              summary: "商城业务指标序列缺失"
+              description: "后端管理目标可能可达，但订单状态或快照时间序列未导出。"
+              owner: "Agent2 运维值班；Agent1 维护应用指标"
+              impact: "业务面板和新鲜度告警存在盲区，不能证明应用观测正常。"
+              locate: "核对后端镜像版本、/actuator/prometheus、Micrometer MeterFilter 与抓取 job。"
+              recovery: "订单状态和快照时间序列重新出现，且值与数据库一致。"
+
+  - name: present expected business series are healthy
+    interval: 1m
+    input_series:
+      - series: 'shop_orders_current{job="shop-backend",status="paid"}'
+        values: '1 1 1'
+      - series: 'shop_business_snapshot_last_success_timestamp_seconds{job="shop-backend"}'
+        values: '100 160 220'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: ShopBusinessSeriesMissing
+        exp_alerts: []
+
+  - name: mysql exporter failure is distinct from a missing series
+    interval: 1m
+    input_series:
+      - series: 'mysql_up{job="mysql-exporter"}'
+        values: '1 1 0 0 0 1 1'
+      - series: 'up{job="mysql-exporter"}'
+        values: '1 1 1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ShopMysqlExporterUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: mysql-exporter
+              severity: critical
+              service: sre-shop
+              component: mysql
+            exp_annotations:
+              summary: "商城 MySQL 指标不可用"
+              description: "MySQL Exporter 抓取失败，或 Exporter 无法连接商城数据库。"
+              owner: "Agent2 运维值班；Agent1 维护候选配置"
+              impact: "无法判断数据库连接、锁等待、缓冲池与复制状态，商城可能已经受影响。"
+              locate: "区分 up 与 mysql_up，查看 Exporter 日志、数据库 Secret、账号授权及 MySQL Pod 状态。"
+              recovery: "up 与 mysql_up 连续恢复为 1。"
+      - eval_time: 6m
+        alertname: ShopMysqlExporterUnavailable
+        exp_alerts: []
+
+  - name: a failed expiry scan leaves its success timestamp unchanged and recovers on a clean scan
+    interval: 1m
+    input_series:
+      - series: 'shop_order_expiry_last_success_timestamp_seconds{job="shop-backend"}'
+        values: '0 0 0 0 0 0 300'
+      - series: 'shop_order_expiry_failures_total{job="shop-backend"}'
+        values: '1 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ShopExpiryScanStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: sre-shop
+              component: expiry
+            exp_annotations:
+              summary: "订单超时补偿扫描未完整成功"
+              description: "超过 120 秒没有完整成功的到期订单扫描；失败扫描故意不推进时间。"
+              owner: "Agent2 运维值班；Agent1 维护任务阈值"
+              impact: "超时订单可能继续占用库存，支付即时拒绝可缓解但不能完成释放。"
+              locate: "查看 shop_order_expiry_failures_total、应用中的到期查询/单订单失败日志和数据库连接。"
+              recovery: "下一轮无失败扫描完成后时间重新推进，失败计数不再增长。"
+      - eval_time: 6m
+        alertname: ShopExpiryScanStale
+        exp_alerts: []

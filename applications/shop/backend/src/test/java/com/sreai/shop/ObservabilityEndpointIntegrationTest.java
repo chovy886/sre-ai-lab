@@ -52,12 +52,28 @@ class ObservabilityEndpointIntegrationTest {
                 .contains("le=\"0.1\"")
                 .contains("uri=\"/api/store/categories\"")
                 .contains("shop_business_snapshot_last_success_timestamp_seconds")
+                .contains("shop_order_expiry_overdue_pending")
+                .contains("shop_order_expiry_last_success_timestamp_seconds")
+                .contains("shop_order_expiry_failures_total")
+                .contains("shop_inventory_reconciliation_mismatched_skus")
+                .contains("shop_inventory_reconciliation_difference_units")
+                .contains("shop_inventory_reconciliation_last_success_timestamp_seconds")
+                .contains("shop_inventory_reconciliation_failures_total")
                 .contains("jvm_memory_used_bytes")
                 .contains("jvm_threads_live_threads")
                 .contains("hikaricp_connections_active")
                 .contains("hikaricp_connections_pending")
                 .doesNotContain("uri=\"/actuator");
         assertThat(get(managementPort, "/actuator/info").statusCode()).isEqualTo(200);
+        HttpResponse<String> liveness = get(managementPort, "/actuator/health/liveness");
+        assertThat(liveness.statusCode()).isEqualTo(200);
+        assertThat(liveness.body()).isEqualTo("{\"status\":\"UP\"}");
+        HttpResponse<String> readiness = get(managementPort, "/actuator/health/readiness");
+        assertThat(readiness.statusCode()).isEqualTo(200);
+        assertThat(readiness.body()).isEqualTo("{\"status\":\"UP\"}");
+        assertThat(get(applicationPort, "/actuator/health/readiness").statusCode()).isEqualTo(404);
+        assertThat(get(applicationPort, "/livez").statusCode()).isIn(401, 404);
+        assertThat(get(applicationPort, "/readyz").statusCode()).isIn(401, 404);
     }
 
     private HttpResponse<String> get(int port, String path) throws Exception {

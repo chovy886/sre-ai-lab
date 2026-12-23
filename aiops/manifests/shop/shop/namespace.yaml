@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+  labels:
+    app.kubernetes.io/part-of: sre-shop
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: shop-workload
+automountServiceAccountToken: false

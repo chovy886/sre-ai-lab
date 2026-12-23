@@ -1,0 +1,43 @@
+# DRAFT: capacity, node name and allowed path require Agent2's 007-A node2
+# inventory. This PV is deliberately pinned to a non-existent sentinel node.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: shop-mysql-data-pv
+  labels:
+    app.kubernetes.io/name: shop-mysql
+    app.kubernetes.io/part-of: sre-shop
+spec:
+  capacity:
+    storage: 10Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: shop-local
+  claimRef:
+    namespace: shop
+    name: mysql-data
+  local:
+    path: /var/lib/sre-shop/mysql
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - s2-node-pending-007a
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: shop-local
+  volumeName: shop-mysql-data-pv
+  resources:
+    requests:
+      storage: 10Gi

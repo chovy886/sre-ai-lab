@@ -1,0 +1,120 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-backend-runtime
+data:
+  SHOP_DB_URL: "jdbc:mysql://mysql:3306/shop?useUnicode=true&characterEncoding=utf8&connectionTimeZone=UTC&allowPublicKeyRetrieval=true&useSSL=false"
+  SHOP_COOKIE_SECURE: "true"
+  SHOP_MANAGEMENT_PORT: "9091"
+  SHOP_ENV: "shop-staging"
+  SHOP_APP_VERSION: "pending-007a"
+  JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 -XX:+ExitOnOutOfMemoryError"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app.kubernetes.io/name: shop-backend
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shop-backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: shop-backend
+        app.kubernetes.io/part-of: sre-shop
+    spec:
+      serviceAccountName: shop-workload
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: s2-node-pending-007a
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backend
+          image: registry.invalid/sre-shop/backend:pending-007a
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9091
+          envFrom:
+            - configMapRef:
+                name: shop-backend-runtime
+          env:
+            - name: SHOP_DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: shop-db-credentials
+                  key: MYSQL_USER
+            - name: SHOP_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shop-db-credentials
+                  key: MYSQL_PASSWORD
+            - name: SHOP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: shop-admin-credentials
+                  key: username
+            - name: SHOP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: shop-admin-credentials
+                  key: password
+          lifecycle:
+            preStop:
+              exec:
+                command: [sh, -c, sleep 10]
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 36
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: management
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: management
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 1
+          resources:
+            requests:
+              cpu: 200m
+              memory: 384Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

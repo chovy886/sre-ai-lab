@@ -13,6 +13,7 @@ import {
   safeFailure,
   syntheticUsername,
 } from './lib.js';
+import { validatePurchasePayment } from './purchase-contract.js';
 
 const config = runtimeConfig();
 const targetRequestsPerSecond = positiveInt(__ENV.SHOP_TRAFFIC_RATE_PER_SECOND, 1, 5);
@@ -200,6 +201,8 @@ export default function purchase(data) {
       },
     );
     expectStatus(paymentResponse, 200, 'payment');
+    const payment = responseJson(paymentResponse, 'payment_contract');
+    validatePurchasePayment(payment, order, preview);
     flowFailed.add(false, { stage: 'complete' });
   } catch (error) {
     flowFailed.add(true, { stage: error && error.stage ? error.stage : 'unexpected' });
