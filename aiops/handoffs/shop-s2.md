@@ -269,9 +269,9 @@ Agent2 从 Docker Hub 官方标签 API 只读核对三个标签，以下均为�
 
 Agent1 已将 `007-K` 定稿并转 `REVIEW`：MySQL（initContainer 与主容器）、MySQL Exporter、Blackbox Exporter 三处镜像固定为官方“标签 + 完整 sha256 摘要”（`IfNotPresent`），前后端仍为已导入的 `r2` 本地引用（`Never`）。`007-K` 的遗留现场项归 007-B～G。Agent2 于 2026-12-23 登记 `007-B` 为 `IN_PROGRESS`。
 
-**007-B 范围**（不改 007-K 清单文件，只在集群按清单逐步下发；凭证不写入仓库）：
+**007-B 范围**（按清单在集群逐步下发；凭证不写入仓库）：
 
-> 执行状态：本节为现场操作计划；截至 2026-12-23 提交推送时尚未在 S1–S3 执行任何 007-B 步骤（`shop` 命名空间、目录、Secret、MySQL Pod 均未创建）。计划在另一台电脑按本机仓库继续，开工前先 `git pull` 对齐。
+> 以下为 007-B 启动时的操作计划。实际执行证据见本节末尾的“现场结果”，未完成项不因计划存在而视为通过。
 
 1. 在 node2 准备 `/var/lib/sre-shop/mysql`（1000 权限、属主交给 initContainer；保留 `shop` 命名空间之外的同级目录 `/var/lib/sre-shop`）。
 2. 在 S1 创建 `shop` 命名空间所需的三条 Secret：`shop-db-credentials`（`MYSQL_DATABASE=shop`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_ROOT_PASSWORD`）、`shop-admin-credentials`（`username`、`password`，至少 8 字符）、`shop-mysql-exporter`（`username`、`password`）。真实值只在 S1 的受控输入中产生，不落仓库。
@@ -281,3 +281,27 @@ Agent1 已将 `007-K` 定稿并转 `REVIEW`：MySQL（initContainer 与主容器
 6. 回传：MySQL Pod 状态/所在节点/实际镜像摘要、PVC/PV `Bound`、`mysql` 样例重启前后行、Exporter 故障期间 MySQL 读写结果与恢复后的 `mysql_up`、MySQL `SELECT VERSION()`（应 8.4.4）、`flyway_schema_history` 版本数（若后端尚未启动则注明）。
 
 不在 007-B 内：6 条 NetworkPolicy（007-C/D）、后端/前端 Deployment（007-C）、Prometheus 抓取接线（007-D）、独立备份/新卷恢复（007-R 暂缓）。
+
+### 2026-12-23 007-B 现场结果：MySQL 初始化与持久化通过，Exporter 隔离仍待执行
+
+#### GHCR 发布与 node2 拉取
+
+用户在 GitHub 推送提交 `8444c8730bec4cbcc90cd3ab842510e0f445be2a` 后，Actions 发布：
+
+- 后端 `ghcr.io/chovy886/sre-ai-lab-backend@sha256:d41683657513698ba9ae1ed69391dc3a6ae9e2eec060609a0de130b8e08d7705`
+- 前端 `ghcr.io/chovy886/sre-ai-lab-frontend@sha256:9c0c615952e18ac8effafe08c352e8e8e0fc1ed9bbc6dd34d7e33eaa895e10e9`
+
+S1 在 `shop` 命名空间创建 `ghcr-pull` 和三条业务 Secret，真实值未写入仓库、日志或交接。临时 Pod `ghcr-pull-check` 在 node2 以 `imagePullSecrets: ghcr-pull` 拉取前端固定摘要，状态 `Succeeded`、日志 `GHCR_PULL_OK`、`imageID` 为上述前端 GHCR 摘要；验证后删除 Pod。随后仓库清单把前后端改为 GHCR 固定摘要、`IfNotPresent`，并将后端 `SHOP_APP_VERSION` 设为该提交的 `sha-8444...`。前后端尚未部署。
+
+#### MySQL 初始化、容量与持久化
+
+- node2 初始目录 `/var/lib/sre-shop/mysql` 为 `root:root`、`0750`、空目录，位于根 XFS。初始化后为 `999:999`、`2750`（Kubernetes `fsGroup=999` 设置 setgid），`du -sh` 为 `213M`。node1 不存在该目录，符合 local PV 固定 node2 的布局。
+- S1 的 `shop/mysql-data` 与静态 PV `shop-mysql-data-pv` 为 `Bound`，容量 `10Gi`、RWO、`Retain`、StorageClass `shop-local`。MySQL 实际镜像摘要为 `docker.io/library/mysql@sha256:23818b7d7de427096ab1427b2e3d9d5e14a5b933f9a4431a482d6414bc879091`。
+- `mysql-0` 位于 node2，状态 `Running`、`READY 1/1`、`restarts=0`；`SELECT VERSION()` 返回 `8.4.4`，业务用户 `shop_app@%` 可进入 `shop` 库。
+- 在 `shop_b_persistence_probe` 写入 `id=1, marker=007-B-before-restart`。删除 `mysql-0` 后 StatefulSet 自动重建，Pod UID 从 `538ede0a-d7eb-49af-beb1-29d31dfe214f` 变为 `9d2e441a-f5f5-4b52-a7d9-44c1dbf3dab3`，新 Pod 位于 node2、`READY 1/1`、`restarts=0`。重建后查询仍得到 `ROW_AFTER=1|007-B-before-restart`，MySQL 版本仍为 `8.4.4`。持久化验收通过。
+
+#### MySQL Exporter 与待完成隔离测试
+
+- S1 创建 Headless `mysql` Service 与 `mysql-exporter` Service。MySQL 内创建 `shop_exporter@%`，限定最多 3 条连接并授予 `PROCESS, REPLICATION CLIENT, SELECT ON *.*`；密码由 `shop-mysql-exporter` Secret 受控读取，未输出。
+- Exporter 首次启动失败，事件为镜像 `USER nobody` 非数值，kubelet 不能验证 `runAsNonRoot=true`。清单保留非 root 限制并显式指定 `runAsUser=65534`、`runAsGroup=65534` 后重建。用户确认 Pod 正常，API Service 代理读取 `/metrics` 得到 `mysql_up 1`。仓库 `mysql-exporter.yaml` 已同步该修复。
+- **尚未执行**：将 Exporter 缩到 0/停止 Pod，在停止期间验证 `shop_app` 仍能 `INSERT`/`SELECT`、`mysql` Service Endpoints 仍指向 MySQL；再恢复 Exporter 并复验 `mysql_up 1`。临时表 `shop_b_persistence_probe` 暂留，完成隔离测试后删除。007-B 保持 `IN_PROGRESS`。

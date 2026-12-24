@@ -196,3 +196,10 @@
 - 背景：S1–S3 仅部署 Flannel，不能执行商城候选 NetworkPolicy。现有 Prometheus 又启用 `--web.enable-lifecycle`，集群内缺少来源授权。用户批准分阶段变更：保存回滚材料，关闭 Prometheus 生命周期接口并验证原抓取，再安装固定摘要的 `kube-network-policies:v1.1.3`，最后逐条应用隔离规则、验证允许与拒绝路径。
 - 范围：先在无商城策略时安装执行器并验证三节点与原业务。任一阶段出现持续连接失败、节点异常或拒绝规则不能回退，即停止并撤销新策略和组件。该批准覆盖按 Agent2 指导由用户手动执行，未授权自动 SSH 或一次性应用全部商城清单。
 - 回滚：变更前在 S1 仓库外保存当前 Prometheus Deployment、Service、ConfigMap、节点、DaemonSet 与 NetworkPolicy 快照。官方实现对服务终止信号的处理取决于 fail-open 设置。默认 fail-open 会保留绕过规则以避免中断，Pod 消失不能证明规则已清理。计划内卸载先恢复通行，再核验内核规则；是否残留及如何清理以现场证据为准。
+
+## 2026-12-23：商城后续发布改为 GitHub Actions 构建并推送私有 GHCR
+
+- 背景：007-I 的离线链路需要 S4 构建、用户电脑中转、S2 校验和导入；用户明确认为逐次搬迁归档复杂，要求端到端简化。Harbor 仍归后续 CI/CD 项目，本次不新增自建仓库。
+- 采用：使用 `.github/workflows/publish-shop-images.yml`，向 `main` 推送后端或前端代码时由 GitHub Actions 构建两个 `linux/amd64` 镜像，并以仓库级 `GITHUB_TOKEN` 推送到私有 GHCR。工作流标签为 `sha-<完整提交号>`，并在 Actions Summary 输出不可变 `@sha256` 摘要。
+- 部署：node2 已创建私有拉取 Secret `ghcr-pull`，前后端 Pod 通过 `imagePullSecrets` 使用它。首次前端拉取验证在 node2 完成且摘要一致；S1 的清单固定 GHCR 摘要。r2 离线镜像保留为历史证据和临时回退材料，后续正常发布由 GHCR 提供镜像。
+- 验证与边界：首次 Actions 提交 `8444c8730bec4cbcc90cd3ab842510e0f445be2a` 已产出前后端镜像；mysql-exporter 另由官方 Docker Hub 固定摘要拉取，两者来源和用途独立。GitHub Actions 只发布镜像，不修改 S1 清单或集群；每次应用代码发布仍需把新摘要写入 Deployment 并执行 `kubectl apply`。Harbor、自动部署和 GitOps 不在此决定内。
