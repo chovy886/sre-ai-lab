@@ -282,7 +282,7 @@ Agent1 已将 `007-K` 定稿并转 `REVIEW`：MySQL（initContainer 与主容器
 
 不在 007-B 内：6 条 NetworkPolicy（007-C/D）、后端/前端 Deployment（007-C）、Prometheus 抓取接线（007-D）、独立备份/新卷恢复（007-R 暂缓）。
 
-### 2026-12-23 007-B 现场结果：MySQL 初始化与持久化通过，Exporter 隔离仍待执行
+### 2026-12-23 007-B 现场结果：MySQL 初始化、持久化与 Exporter 隔离全部通过
 
 #### GHCR 发布与 node2 拉取
 
@@ -304,4 +304,47 @@ S1 在 `shop` 命名空间创建 `ghcr-pull` 和三条业务 Secret，真实值�
 
 - S1 创建 Headless `mysql` Service 与 `mysql-exporter` Service。MySQL 内创建 `shop_exporter@%`，限定最多 3 条连接并授予 `PROCESS, REPLICATION CLIENT, SELECT ON *.*`；密码由 `shop-mysql-exporter` Secret 受控读取，未输出。
 - Exporter 首次启动失败，事件为镜像 `USER nobody` 非数值，kubelet 不能验证 `runAsNonRoot=true`。清单保留非 root 限制并显式指定 `runAsUser=65534`、`runAsGroup=65534` 后重建。用户确认 Pod 正常，API Service 代理读取 `/metrics` 得到 `mysql_up 1`。仓库 `mysql-exporter.yaml` 已同步该修复。
-- **尚未执行**：将 Exporter 缩到 0/停止 Pod，在停止期间验证 `shop_app` 仍能 `INSERT`/`SELECT`、`mysql` Service Endpoints 仍指向 MySQL；再恢复 Exporter 并复验 `mysql_up 1`。临时表 `shop_b_persistence_probe` 暂留，完成隔离测试后删除。007-B 保持 `IN_PROGRESS`。
+- 故障隔离：用户将 Exporter 缩到 0 后确认 `shop_app` 仍可对 MySQL 写入和读取，`mysql` Service Endpoints 仍指向 MySQL；恢复 Exporter 后 `mysql_up` 恢复为 `1`，临时表 `shop_b_persistence_probe` 已清理。该结论依据用户集中确认，原始终端输出未归档。
+
+**结论**：`AIOPS-SHOP-007-B` 转为 `DONE`。实验 MySQL 使用 node2 本地卷，单副本、无独立备份的边界不变；007-R 仍在正式上线前完成。下一步进入 `AIOPS-SHOP-007-C`：创建前后端 Service 与 GHCR 固定摘要 Deployment，验证 Flyway、探针和内部访问后再逐条应用 NetworkPolicy。
+
+### 2026-12-25 007-C 现场结果：商城交易与重启持久化验收通过
+
+用户完成 S1 清单应用及浏览器验收，Agent2 未 SSH、未远程执行。脱敏页面和终态终端输出未归档，最终交易与重启结论依据用户确认。
+
+- `Deployment/backend`、`Deployment/frontend`、`Deployment/mysql-exporter` 均为 `1/1`，`StatefulSet/mysql` 为 `1/1`。四个 Pod 均位于 node2、`Running`、Ready 且 `RESTARTS=0`；backend 与 frontend 实际运行的 GHCR 摘要分别为 `sha256:d41683657513698ba9ae1ed69391dc3a6ae9e2eec060609a0de130b8e08d7705` 和 `sha256:9c0c615952e18ac8effafe08c352e8e8e0fc1ed9bbc6dd34d7e33eaa895e10e9`，与清单一致。
+- `backend`、`backend-management`、`frontend`、`mysql`、`mysql-exporter` 五个 Service 均有对应 Endpoints。Flyway V1～V6 共 6 条迁移成功，`shop` 库有 17 张表；经前端 Nginx 调用商品分类 API 返回 8 个分类。
+- 经前端访问 `/actuator/health` 返回 HTTP `404`，商城业务入口未代理管理接口；`backend-management:9091` 的 `/actuator/health/readiness` 返回 `{"status":"UP"}`。这验证了当前端口与应用路径隔离，不代表 NetworkPolicy 已生效。
+- 用户确认在浏览器中能够正常完成下单购买，并在重启后端后仍能查询到订单。至此 007-C 的浏览器交易和重启后数据持久化验收通过，任务转为 `DONE`。
+
+**结论**：`AIOPS-SHOP-007-C` 转为 `DONE`。当前三节点 NRI 与 `kube-network-policies` 执行器已经就绪，但 `shop` 仍为 0 条 NetworkPolicy，所有 Pod 流量按默认放行。下一步是关闭 `AIOPS-SHOP-007-A`：先保存商城运行后的 Prometheus、节点和工作负载基线，再应用业务连通策略并实测允许/拒绝路径，最后应用 `default-deny`。每步若既有 11 个抓取目标、工作负载 Ready 状态或允许路径异常，立即删除本轮策略并确认网络恢复。007-A 完成后再进入 007-D 采集接线。
+
+### 2026-12-25 商城上线后的隔离前基线与变更顺序修正
+
+S1 以 root 保存快照 `/root/aiops/shop-007a-baseline-20261225-145522`，未修改集群。首次命令漏执行保存 `nodes.txt` 的单行，因此 `READY_NODES` 汇总为空；同次命令直接查询 `kubectl get nodes` 已确认 node1、node2、node3 均为 `Ready`。其余证据完整：
+
+- `shop` 的 backend、frontend、mysql-0、mysql-exporter 四个 Pod 均 Running/Ready、`RESTARTS=0`，均位于 node2；三个 Deployment 和 mysql StatefulSet 均 `1/1`，五个 Service 均有 Endpoints。
+- `shop` 当前 0 条 NetworkPolicy；`kube-network-policies` DaemonSet 为 `3/3`，三个节点各一 Pod，全部 Running、`RESTARTS=0`；当前容器日志无 NRI 重试或连接错误。
+- Prometheus targets 中 `health=up` 11、`lastError=""` 11，`up` 查询中值为 `1` 的序列 11。快照保留配置、目标、节点、监控对象、商城对象和执行器日志。
+
+**顺序修正**：`allow-dns` 的 `podSelector: {}` 选择 `shop` 所有 Pod，且 `policyTypes: [Egress]`。NetworkPolicy 对已选方向的未列流量默认拒绝，所以 `allow-dns` 单独生效时只允许 DNS，前端→后端、后端/Exporter→MySQL 等出站也会被拒绝。不能按“先单独应用 allow-dns，再逐条补业务规则”的顺序实施。应把 `allow-dns`、`frontend`、`backend`、`mysql-exporter`、`mysql` 五条作为一个相互依赖的变更集完成服务端 dry-run 后应用，确认工作负载、商城业务链和原 11 个目标正常，再执行允许/拒绝路径测试。业务连通策略通过后单独应用 `default-deny` 并再次回归。任何阶段异常时删除本轮已应用的 NetworkPolicy，恢复默认放行并确认业务与原有监控恢复。
+
+### 2026-12-25 五条业务连通策略实际应用与基础回归
+
+用户在 S1 以 root 手动执行，Agent2 未 SSH、未远程执行。服务端 dry-run 接受五条对象后，实际应用 `mysql`、`frontend`、`backend`、`mysql-exporter`、`allow-dns`，`default-deny` 尚未应用。
+
+- `shop` 中共有 5 条 NetworkPolicy；backend、frontend、mysql-0、mysql-exporter 四个 Pod 仍 Running/Ready、`RESTARTS=0`。
+- 从 frontend Pod 使用 Service 名称访问 `http://backend:8080/api/store/categories` 成功，返回 372 字节 JSON，前缀包含 8 个商品分类。该请求同时证明 frontend 的 DNS 出站、frontend→backend `8080` 出站与 backend 入口规则没有阻断正常业务链。
+- Prometheus 原有 targets 中 `health=up` 11、`lastError=""` 11，`up` 值为 `1` 的序列 11；执行器日志无 NRI 重试或连接错误。
+- 若界面、数据库或原有监控出现异常，立即删除五条策略，`shop` 回到默认放行状态。以上仅完成实际应用和基础回归，尚不能替代 `monitoring`、外部命名空间和越权端口的允许/拒绝正反实测。
+
+### 2026-12-25 五条业务连通策略的正反实测
+
+用户按 Agent2 指导在 S1 以 root 手动执行，Agent2 未 SSH、未远程执行。为隔离来源端影响，创建了两个临时来源 Pod，均位于 node2 且使用已缓存的 frontend 固定摘要：`monitoring/netpol-monitoring-probe` 与独立命名空间 `sre-netpol-negative` 中的 `neg-probe`。两个来源命名空间均确认 0 条 NetworkPolicy。测试只建立临时连接，不修改商城数据。
+
+- monitoring 来源：访问 frontend `80` 的只读分类 API 成功，返回 372 字节 JSON；访问 backend-management `9091/actuator/health/readiness` 成功并返回 `{"status":"UP"}`；访问 mysql-exporter `9104/metrics` 成功并取得 `mysql_up 1`，同时证明 Exporter→MySQL。monitoring 来源直连 backend 业务端口 `8080` 被拒绝，直连 MySQL `3306` 被拒绝。
+- 未授权来源：从 `sre-netpol-negative` 访问 frontend `80`、backend `8080`、backend-management `9091`、mysql-exporter `9104` 和 MySQL `3306` 全部被拒绝。
+- frontend 出站：访问 backend `8080` 成功，访问 backend-management `9091`、mysql-exporter `9104` 和 MySQL `3306` 全部被拒绝。
+- backend 出站：连接 MySQL `3306` 成功，连接 frontend `80` 与 mysql-exporter `9104` 被拒绝。
+
+**结论**：五条业务连通策略的允许路径和越权拒绝路径均符合设计，三节点 NRI 与 `kube-network-policies:v1.1.3` 实际执行策略。`default-deny` 尚未应用，007-A 保持 `IN_PROGRESS`。下一步只创建 `default-deny` 并重复关键允许路径、商城 Pod 状态及原有 11 个 Prometheus 目标回归。
