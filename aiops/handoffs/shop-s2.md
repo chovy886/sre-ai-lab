@@ -4,7 +4,7 @@ AIOps · main 基线 37c78f0。Agent3 交付架构复核，Agent1 负责 006-R �
 
 ## 当前交接
 
-用户已选定[离线交付](shop-offline.md)，007-A 复用下方快照，只补缺失参数、隔离与首次导入证据。B 初始化新实验库，独立恢复转 007-R 暂缓。下文早期的待选项与阶段依赖以[任务表](../TASKS.md)为准。
+用户已选定[离线交付](shop-offline.md)，后续正常发布改用 GitHub Actions 与私有 GHCR。007-A、B、C 均已完成；六条商城 NetworkPolicy 已实际执行并通过正反及最终回归，`AIOPS-ISSUE-015` 已关闭。Agent2 已登记 007-D 为 `IN_PROGRESS`，当前只保存 Prometheus 配置与目标只读基线，尚未修改监控配置；独立恢复转 007-R 暂缓。下文按时间保留现场恢复过程，当前状态以本节和[任务表](../TASKS.md)为准。
 
 ## 初始分工（历史）
 
@@ -348,3 +348,15 @@ S1 以 root 保存快照 `/root/aiops/shop-007a-baseline-20261225-145522`，未�
 - backend 出站：连接 MySQL `3306` 成功，连接 frontend `80` 与 mysql-exporter `9104` 被拒绝。
 
 **结论**：五条业务连通策略的允许路径和越权拒绝路径均符合设计，三节点 NRI 与 `kube-network-policies:v1.1.3` 实际执行策略。`default-deny` 尚未应用，007-A 保持 `IN_PROGRESS`。下一步只创建 `default-deny` 并重复关键允许路径、商城 Pod 状态及原有 11 个 Prometheus 目标回归。
+
+### 2026-12-26 `default-deny` 现场结果：六条策略与最终回归全部通过
+
+用户在 S1 以 root 手动执行，Agent2 未 SSH、未远程执行。仓库外清单 `/root/aiops/shop-007a-default-deny.yaml` 先通过服务端 dry-run，再实际创建 `shop/default-deny`；没有重放其余五条策略，也没有修改工作负载。
+
+- 终态：node1、node2、node3 均为 `Ready`；backend、frontend、mysql-0、mysql-exporter 四个 Pod 均 `Running/Ready`、`RESTARTS=0`，均在 node2。
+- 策略：`shop` 中存在 `allow-dns`、`backend`、`default-deny`、`frontend`、`mysql`、`mysql-exporter` 六条 NetworkPolicy，`default-deny` 选择全部 Pod 并同时声明 `Ingress` 与 `Egress`。
+- 商城业务：frontend 经 Service 访问 `backend:8080/api/store/categories` 返回 372 字节；backend 连接 `mysql:3306` 成功并输出 `backend-to-mysql=ALLOW`。
+- 监控允许路径：`monitoring/netpol-monitoring-probe` 访问 frontend 分类 API 返回 372 字节，访问 backend-management readiness 返回 `{"status":"UP"}`，访问 mysql-exporter 指标取得 `mysql_up 1`。
+- 原有采集回归：Prometheus `activeTargets` 中 `health=up` 且 `lastError=""` 的目标为 11 个，`up=1` 序列为 11 条。
+
+**结论**：`AIOPS-SHOP-007-A` 的实际验收项全部通过并转为 `DONE`，`AIOPS-ISSUE-015` 关闭。回滚动作未触发；若后续发现隔离异常，删除 `shop/default-deny` 后复验，必要时按前面已记录的策略回退路径处理。下一项为 `AIOPS-SHOP-007-D` 应用与数据库采集接线。

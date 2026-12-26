@@ -1,6 +1,6 @@
 # S2 商城部署清单（007-K 候选）
 
-本目录是 `AIOPS-SHOP-007-K` 的当前部署清单候选。Agent2 的 007-A 已确认 S2 为 `node2`，首轮 MySQL 静态卷预算为 `10Gi`、路径为 `/var/lib/sre-shop/mysql`，清单已按这些参数校准。用户选择 GitHub Actions + 私有 GHCR 后，后端与前端固定为提交 `8444c87` 构建出的 GHCR 摘要，并通过 `ghcr-pull` 在 node2 实际拉取运行；MySQL、MySQL Exporter 与 Blackbox 按 Agent2 核对的 Docker Hub 官方多架构索引摘要固定为“标签 + 摘要”引用。MySQL 8.4.4 初始化和 Pod 重建持久化、Exporter `mysql_up=1`、前后端探针与端口隔离、浏览器下单购买及后端重启后订单保留均已通过；五条业务 NetworkPolicy 已通过真实来源正反测试，`default-deny`、Blackbox、Prometheus 抓取与告警接线仍由 007-A/D～G 验证。
+本目录是 `AIOPS-SHOP-007-K` 的当前部署清单候选。Agent2 的 007-A 已确认 S2 为 `node2`，首轮 MySQL 静态卷预算为 `10Gi`、路径为 `/var/lib/sre-shop/mysql`，清单已按这些参数校准。用户选择 GitHub Actions + 私有 GHCR 后，后端与前端固定为提交 `8444c87` 构建出的 GHCR 摘要，并通过 `ghcr-pull` 在 node2 实际拉取运行；MySQL、MySQL Exporter 与 Blackbox 按 Agent2 核对的 Docker Hub 官方多架构索引摘要固定为“标签 + 摘要”引用。MySQL 8.4.4 初始化和 Pod 重建持久化、Exporter `mysql_up=1`、前后端探针与端口隔离、浏览器下单购买及后端重启后订单保留均已通过；六条 NetworkPolicy 已通过真实来源正反测试与 `default-deny` 最终回归。Blackbox、Prometheus 商城抓取与告警接线仍由 007-D～G 验证。
 
 Harbor 留给后续 CI/CD 项目。后续正常发布由 GitHub Actions 构建并推送私有 GHCR；node2 使用 `ghcr-pull` 拉取固定摘要，完整引用和 `SHOP_APP_VERSION` 已同步到工作流提交。007-I 的离线 `r2` 镜像保留为历史证据和临时回退材料，不再代表当前清单。正式域名、外部入口控制器的域名/TLS 验证和独立备份目的地均暂缓，不作为本轮内网实验部署前置条件，也不能据此宣称生产就绪或已有可恢复备份。
 
@@ -60,7 +60,7 @@ Backend、Frontend、MySQL 与 Exporter 均固定在 S2 node2 是首轮单副本
 2. 后端启动/存活探针只访问管理端口 `9091/actuator/health/liveness`，就绪探针访问 `9091/actuator/health/readiness`。存活只反映进程状态，就绪显式包含 `readinessState,db`。数据库断开时 Kubernetes 应只摘除后端业务流量。
 3. 业务 Service `backend:8080` 只路由到就绪实例。独立 `backend-management:9091` 设置 `publishNotReadyAddresses=true`，Prometheus 抓取它而非业务 Service。单副本先用静态目标；扩容前改为逐 Pod 发现并重新验证标签和告警。
 4. Nginx 业务入口对 `/actuator`、`/livez`、`/readyz` 返回 404，且只代理 `/api/` 到后端业务端口。业务只读探测经 `frontend` Service 访问指定已发布商品，并匹配 JSON 中的 slug，不能把 Nginx 的 200 HTML 当成 API 健康。
-5. 六个 NetworkPolicy 只允许 DNS、Nginx→后端、后端→MySQL、Exporter→MySQL 和 `monitoring` 抓取前端、后端管理/Exporter 端口。Agent2 已在三节点启用 containerd NRI 并部署 `kube-network-policies:v1.1.3`，三个执行器 Pod 均完成初始同步。`allow-dns` 选择 `shop` 中所有 Pod 并声明 Egress，单独应用会让所有未列出的出站流量先被拒绝。因此除 `default-deny` 外的五条相互依赖规则已作为一个变更集应用。基础回归与真实来源正反测试通过：4 个商城 Pod 仍 Ready/restarts 0，前端到后端、监控到前端/后端管理/Exporter、后端与 Exporter 到 MySQL 的允许路径正常；越权端口和未授权命名空间的访问均被拒绝，原有 11 个 Prometheus 目标仍全部 `up`。`default-deny` 尚待应用，届时完成最终验收。
+5. 六个 NetworkPolicy 只允许 DNS、Nginx→后端、后端→MySQL、Exporter→MySQL 和 `monitoring` 抓取前端、后端管理/Exporter 端口。Agent2 已在三节点启用 containerd NRI 并部署 `kube-network-policies:v1.1.3`，三个执行器 Pod 均完成初始同步。五条相互依赖的允许规则先作为一个变更集应用并完成真实来源正反测试；`default-deny` 随后单独创建并再次回归。2026-12-26 终态确认 `shop` 六条策略齐全，4 个商城 Pod 仍 Ready/restarts 0，前后端、MySQL、Exporter 与监控允许路径正常，原有 11 个 Prometheus 目标仍全部 `up`。
 
 正式外部 Ingress、DNS、证书与 HTTPS 由用户暂缓，未由本目录创建。前端 Service 当前只供集群内业务探测；将来增加外部入口时，先评审控制器来源和 TLS，再扩展 NetworkPolicy。需要临时排障时由 Agent2 提供受控步骤，不能把管理端口写入业务入口。
 
@@ -93,7 +93,7 @@ node --test applications/shop/loadtest/purchase-contract.test.mjs
 k6 inspect -e SHOP_PRODUCT_SLUG=nebula-studio-headphones -e SHOP_SKU_ID=1 applications/shop/loadtest/purchase.js
 ```
 
-`kubectl create --dry-run=client` 仍可能访问 API discovery；无集群连接时以渲染和 OpenAPI schema 检查为静态证据，不把它表述成已部署。实际 `apply --dry-run=server`、镜像拉取、PVC 绑定、探针、网络策略与数据恢复必须在目标集群执行并保留证据；截至 007-C，镜像、PVC、探针和交易持久化已有现场结果，五条业务 NetworkPolicy 已通过正反测试，`default-deny` 与独立恢复仍待验证。
+`kubectl create --dry-run=client` 仍可能访问 API discovery；无集群连接时以渲染和 OpenAPI schema 检查为静态证据，不把它表述成已部署。实际 `apply --dry-run=server`、镜像拉取、PVC 绑定、探针、网络策略与数据恢复必须在目标集群执行并保留证据；截至 007-A 结案，镜像、PVC、探针、交易持久化、正反隔离和 `default-deny` 最终回归已有现场结果，独立恢复仍待验证。
 
 ## 发布与回滚
 
